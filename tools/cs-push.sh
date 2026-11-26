@@ -9,6 +9,16 @@ set -euo pipefail
 OUT="$HOME/anchor-out"
 REPO="git@github.com:ahmedgamal985/anchor-qnx.git"
 
+# Resolve the inputs before changing directory.
+srcs=()
+for f in "$@"; do
+    if [ -e "$f" ]; then
+        srcs+=("$(cd "$(dirname "$f")" && pwd)/$(basename "$f")")
+    else
+        echo "cs-push: skipping missing $f" >&2
+    fi
+done
+
 if [ ! -d "$OUT/.git" ]; then
     git clone -q "$REPO" "$OUT"
     cd "$OUT"
@@ -21,8 +31,7 @@ if [ ! -d "$OUT/.git" ]; then
     fi
 fi
 cd "$OUT"
-for f in "$@"; do
-    src=$(cd "$(dirname "$f")" && pwd)/$(basename "$f")
+for src in "${srcs[@]}"; do
     cp -r "$src" "$OUT/"
 done
 git add -A
