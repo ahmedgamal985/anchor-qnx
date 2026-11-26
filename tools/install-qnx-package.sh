@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Adds packages to an existing QNX SDP 8.0 install (e.g. the QEMU aarch64 "virt"
+# board support, which provides startup-qemu-virt for ARCH=aarch64le runs).
+#
+# It asks for your myQNX email and password once. The password is read without
+# echo, is never written to disk, and is cleared when the script ends. The
+# Software Center goes to /tmp (Cloud Shell's home is only 5 GB).
+#
+# Usage: bash tools/install-qnx-package.sh [regex]     (default: qemu)
+#   Lists the packages whose id matches the regex, then installs them into ~/qnx800.
+set -euo pipefail
+
+PATTERN="${1:-qemu}"
+QSC_URL="https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run"
+QSC_MD5="bca161a97ab3e14189cf8e7c8227fb7d"
+SDP_DIR="${SDP_DIR:-$HOME/qnx800}"
+QSC_DIR="${QSC_DIR:-/tmp/qnxinstall}"
+CLT="$QSC_DIR/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+WORK="$(mktemp -d)"
+COOKIES="$HOME/.qnx/myqnxcookies.auth"
+
+cleanup() { unset MYQNX_PASSWORD; rm -f "$COOKIES"; rm -rf "$WORK"; }
+trap cleanup EXIT
+mkdir -p "$HOME/.qnx" && chmod 700 "$HOME/.qnx"
+
+read -r -p "myQNX email: " MYQNX_USER
+read -r -s -p "myQNX password (hidden): " MYQNX_PASSWORD
+echo
+export MYQNX_USER MYQNX_PASSWORD
+AUTH=(-myqnx.user="$MYQNX_USER" -myqnx.password="$MYQNX_PASSWORD")
+
+if [ ! -x "$CLT" ]; then
+    echo "[1/4] Downloading and installing the QNX Software Center into $QSC_DIR"
+    printf '%s' "$MYQNX_PASSWORD" | curl -s --cookie-jar "$COOKIES" \
+        --form "userlogin=$MYQNX_USER" --form "password=<-" \
+        -X POST https://www.qnx.com/account/login.html -o "$WORK/login.html"
+    curl -s -L --cookie "$COOKIES" "$QSC_URL" -o "$WORK/qnx-setup-lin.run"
+    [ "$(md5sum "$WORK/qnx-setup-lin.run" | cut -d' ' -f1)" = "$QSC_MD5" ] \
+        || { echo "Download failed or checksum mismatch (login problem?)." >&2; exit 1; }
+    chmod a+x "$WORK/qnx-setup-lin.run"
+    "$WORK/qnx-setup-lin.run" force-override disable-auto-start agree-to-license-terms "$QSC_DIR" >/dev/null
+fi
+
+echo "[2/4] Activating your license and fetching package metadata"
+"$CLT" -syncLicenseKeys "${AUTH[@]}" -activateAll > /dev/null
+"$CLT" -mirror "${AUTH[@]}" > /dev/null
+
+echo "[3/4] Packages matching '$PATTERN'"
+"$CLT" -listPackages "${AUTH[@]}" > "$WORK/packages.txt" 2>&1 || true
+grep -iE "$PATTERN" "$WORK/packages.txt" | tee "$WORK/match.txt" || true
+mapfile -t IDS < <(grep -oiE "com\.qnx\.[A-Za-z0-9_.]*" "$WORK/match.txt" | grep -iE "$PATTERN" | sort -u)
+[ ${#IDS[@]} -gt 0 ] || { echo "No package id matches '$PATTERN'. Full list: $WORK/packages.txt" >&2; cp "$WORK/packages.txt" /tmp/qnx-packages.txt; exit 1; }
+
+echo "[4/4] Installing into $SDP_DIR: ${IDS[*]}"
+for id in "${IDS[@]}"; do
+    "$CLT" -installPackage "$id" -destination "$SDP_DIR" "${AUTH[@]}"
+done
+find "$SDP_DIR/target/qnx/aarch64le" -name "startup-*" | head

@@ -34,9 +34,17 @@ dump() {    # name, file
 echo "ANCHOR-SELFTEST-BEGIN"
 check "tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI" "test -e /dev/tpmrm0"
 check "boot image was measured at early boot (event log present)" "test -s /dev/shmem/anchor-events.jsonl"
+check "boot measurements also written as a TCG binary event log" "test -s /dev/shmem/anchor-events.bin"
 check "QNX tpm2_getrandom works through tabrm" "tpm2_getrandom --hex 16"
 check "QNX tpm2_getcap reads the TPM's manufacturer" "tpm2_getcap properties-fixed | grep -q TPM2_PT_MANUFACTURER"
 check "QNX tpm2_pcrread reads PCR 9 (boot image)" "tpm2_pcrread sha256:9 | grep -q 0x"
+pcr9() { tpm2_pcrread sha256:9 2>/dev/null | sed -n 's/.*9 *: *0x\([0-9A-Fa-f]*\).*/\1/p'; }
+# QNX's own tpm2_eventlog, an independent parser, reads Anchor's TCG boot log.
+EL9=$(tpm2_eventlog /dev/shmem/anchor-events.bin 2>/dev/null | sed -n '/^pcrs:/,$p' \
+      | sed -n 's/^ *9 *: *0x\([0-9A-Fa-f]*\).*/\1/p' | sed -n 1p)
+P9NOW=$(pcr9)
+check "QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM" \
+  "test -n \"$EL9\" && echo \"$P9NOW\" | grep -qix \"$EL9\""
 
 # Attestation: an AK under the EK, and a quote over PCR 9 with the verifier's nonce.
 check "QNX tpm2-tools create an EK and an attestation key" \
@@ -112,31 +120,56 @@ flush
 
 # Resilience: the evidence lives in the TPM, not in a process. Killing the
 # resource manager (or an attacker doing so) cannot reset or rewrite PCRs.
-pcr9() { tpm2_pcrread sha256:9 2>/dev/null | sed -n 's/.*9 *: *0x\([0-9A-Fa-f]*\).*/\1/p'; }
+# Under a QNX security policy, each service starts with its own type.
+TT=""; TD=""
+if [ -e /proc/boot/secpol.bin ] || [ -d /dev/secpolgenerate ]; then TT="on -T tabrm_t"; TD="-T devtpm_t"; fi
 kill_rm() { slay -f "$1" > /dev/null 2>&1 || kill $(pidin -F '%a %N' | awk -v n="$1" '$2 ~ n {print $1}') > /dev/null 2>&1; }
 P9_BEFORE=$(pcr9)
 check "PCR 9 read before stopping tabrm" "test -n \"$P9_BEFORE\""
 kill_rm tabrm
 sleep 1
 check "tabrm stopped: /dev/tpmrm0 is gone" "test ! -e /dev/tpmrm0"
-tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
+# Least privilege: restart it the way QNX's own images run tabrm, as user 40
+# (mkqnximage --tcg). Anchor's TCTI maps the TPM registers while tabrm starts.
+$TT tabrm -U 40:40 -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
 waitfor /dev/tpmrm0 10 > /dev/null 2>&1
-check "tabrm restarted on Anchor's TCTI and serves /dev/tpmrm0 again" "tpm2_getrandom --hex 8"
+check "tabrm restarted on Anchor's TCTI as user 40, not root, and serves /dev/tpmrm0" \
+  "tpm2_getrandom --hex 8 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /tabrm\$/ {print \$1; exit}')\" = 40"
+if [ -e /proc/boot/secpol.bin ]; then   # secure mode: the policy is in force
+    check "under QNX's security policy, tabrm runs as type tabrm_t__run" \
+      "pidin -f an_ | grep tabrm | grep -q tabrm_t__run"
+fi
+if [ ! -e /dev/tpmrm0 ]; then   # keep the rest of the test going
+    tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1; waitfor /dev/tpmrm0 10 > /dev/null 2>&1
+fi
 P9_AFTER=$(pcr9)
 check "boot-image PCR 9 unchanged across the restart" "test -n \"$P9_AFTER\" -a \"$P9_AFTER\" = \"$P9_BEFORE\""
 
 # Second path: Anchor's standalone /dev/tpm0 driver (for systems without tabrm).
 kill_rm tabrm
 sleep 1
-check "devtpm-tis starts and serves /dev/tpm0" \
-  "/proc/boot/devtpm-tis && waitfor /dev/tpm0 5 && test -e /dev/tpm0"
+# The driver starts with physical memory access limited to the TPM's 20 KB
+# register window, then drops to user 40 with every ability denied and locked.
+# /system/etc/anchor/platform says where this platform's TPM is.
+TPM_BASE=0xFED40000; TPM_WINDOW=4275306496-4275326975; OUTSIDE=0xFED00000
+. /system/etc/anchor/platform 2>/dev/null
+# Without a security policy the launcher limits the driver (on -A); with one,
+# the policy does (devtpm_t may map only the TPM window).
+LIMIT="-A root,mem_phys:$TPM_WINDOW"; [ -n "$TD" ] && LIMIT="$TD"
+check "devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40" \
+  "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE -U 40:40 && waitfor /dev/tpm0 5 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"
+check "the same driver cannot map memory outside the TPM window ($OUTSIDE)" \
+  "on $LIMIT /proc/boot/devtpm-tis -f -n /dev/tpm-probe -b $OUTSIDE 2>&1 | grep -q mmap_device_memory"
+pidin -F '%a %W %N' 2>/dev/null | grep -E 'tabrm|devtpm' | sed 's/^/ANCHOR-INFO process /'
+DPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /devtpm-tis$/ {print $1; exit}')
+[ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | grep -iE 'mem_phys|setuid|pathspace|io ' | sed -n 1,8p | sed 's/^/ANCHOR-INFO ability /'
 check "anchor-measure records through /dev/tpm0 (PCR 16)" \
   "/proc/boot/anchor-measure -q -d /dev/tpm0 -p 16 -l $W/dev.jsonl /proc/boot/build.date"
 check "/dev/tpm0 opens for one user" "exec 3<>/dev/tpm0"
 expect_fail "/dev/tpm0 refuses a second user at the same time" "exec 3<>/dev/tpm0; exec 4<>/dev/tpm0"
 kill_rm devtpm-tis
 sleep 1
-tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
+$TT tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
 waitfor /dev/tpmrm0 10 > /dev/null 2>&1
 check "tabrm back in charge after the standalone driver" "tpm2_getrandom --hex 8"
 
@@ -148,4 +181,10 @@ check "launch refused when the TPM cannot record the measurement (rc $rc)" "test
 dump quote.msg quote.msg
 dump quote.sig quote.sig
 dump events.jsonl /dev/shmem/anchor-events.jsonl
+dump events.bin /dev/shmem/anchor-events.bin
+pidin -f an_ 2>/dev/null | grep -E 'tabrm|devtpm|anchor' | sed 's/^/ANCHOR-INFO type /'
+if [ -d /dev/secpolgenerate ]; then   # policy generation mode: hand the policy to the host
+    dump secpol-policy.txt /dev/secpolgenerate/policy
+    dump secpol-errors.txt /dev/secpolgenerate/errors
+fi
 echo "ANCHOR-SELFTEST-END pass=$pass fail=$fail"

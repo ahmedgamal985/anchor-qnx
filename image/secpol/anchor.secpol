@@ -1,0 +1,60 @@
+# Anchor: QNX security policy for the TPM path (QNX OS 8.0 secpol language).
+#
+# Derived from what QNX's secpolgenerate observed while Anchor ran on QNX 8.0
+# (mkqnximage --secpol=open), then tightened by hand: the only physical memory
+# either component may map is the TPM's 20 KB register window. Merge it into the
+# system policy and start the services with their types, as QNX's own images do:
+#
+#   on -T tabrm_t tabrm -U 40:40 -C /proc/boot/anchor-tabrm.cfg
+#   on -T devtpm_t devtpm-tis -U 40:40
+#
+# The window below is QEMU x86_64's TPM (0xFED40000-0xFED44FFF). For the QEMU
+# Arm virt board use 0x0C000000-0x0C004FFF (201326592-201347071); on real
+# hardware use the TPM's address from the board's memory map.
+
+type tabrm_t;
+type tabrm_t__run;
+type devtpm_t;
+
+# --- tabrm (QNX's TPM resource manager) with Anchor's TIS TCTI module
+# While starting (as root): map the TPM registers, register /dev/tpmrm0, become
+# user 40, then switch to tabrm_t__run.
+allow_attach tabrm_t {
+    /dev/tpmrm0
+};
+allow tabrm_t self:ability {
+    nonroot
+    settypeid:tabrm_t__run
+};
+allow tabrm_t self:ability {
+    setuid:40
+    setgid:40
+    pathspace
+    mem_phys:4275306496-4275326975
+    prot_exec
+    map_fixed
+    public_channel
+    channel_connect:slogger_t
+    settypeid:tabrm_t__run
+};
+derive_type tabrm_t run tabrm_t__run;
+
+# Running: no ability at all except logging.
+allow tabrm_t__run self:ability {
+    channel_connect:slogger_t
+};
+
+# --- devtpm-tis (Anchor's standalone /dev/tpm0 driver)
+# devtpm-tis -U 40:40 then denies and locks every remaining ability itself.
+allow_attach devtpm_t {
+    /dev/tpm0
+};
+allow devtpm_t self:ability {
+    setuid:40
+    setgid:40
+    pathspace
+    mem_phys:4275306496-4275326975
+    prot_exec
+    map_fixed
+    public_channel
+};

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Builds Anchor's QNX 8.0 programs with the QNX SDP (qcc). Output: build/qnx/
+# (ARCH=aarch64le: build/qnx-aarch64le/)
 # Prints one line per target ("BUILD <name> OK|FAIL") and the first errors.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SDP="${QNX_SDP:-$HOME/qnx800}"
-OUT="$ROOT/build/qnx"
-VARIANT="${VARIANT:-gcc_ntox86_64}"
+case "${ARCH:-x86_64}" in
+x86_64)    OUT="$ROOT/build/qnx";           VARIANT="${VARIANT:-gcc_ntox86_64}" ;;
+aarch64le) OUT="$ROOT/build/qnx-aarch64le"; VARIANT="${VARIANT:-gcc_ntoaarch64le}" ;;
+*) echo "ARCH must be x86_64 or aarch64le"; exit 2 ;;
+esac
 mkdir -p "$OUT"
 # shellcheck disable=SC1091
 source "$SDP/qnxsdp-env.sh" > /dev/null

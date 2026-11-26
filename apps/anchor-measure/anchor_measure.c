@@ -15,6 +15,8 @@
  *   -t host:port  talk to a swtpm TCP server instead (raw command channel; for tests)
  *   -p pcr        PCR to extend (default 10)
  *   -l log        event log to append to (default /var/log/anchor-events.jsonl)
+ *   -b log        also append to a TCG binary event log (crypto-agile format,
+ *                 readable by tpm2_eventlog and other standard tools)
  *   -x            measured launch: measure the program, then exec it
  *   -e            ELF read-only mode: hash only the non-writable loadable
  *                 segments (for the QNX kernel, whose data is filled in at boot)
@@ -291,6 +293,72 @@ static int hash_elf_ro(const char *path, uint8_t out[32])
 }
 
 static int g_elf_ro;
+static const char *g_binlog;
+
+/*
+ * TCG binary event log (TCG PC Client Platform Firmware Profile, crypto-agile
+ * format), the format UEFI firmware, Linux and tpm2_eventlog use. The file
+ * starts with a Spec ID event (SHA-1 format, EV_NO_ACTION, PCR 0) that lists
+ * the digest algorithms; each measurement is then one TCG_PCR_EVENT2 with a
+ * SHA-256 digest and the file path (NUL-terminated) as event data. Integers
+ * are little-endian. A record is written with a single write() to an O_APPEND
+ * file, so measurements from concurrent processes never interleave.
+ */
+#define EV_NO_ACTION 0x00000003u
+#define EV_IPL       0x0000000Du
+
+static void put_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static int binlog_append(const char *log, unsigned pcr, const uint8_t d[32], const char *path)
+{
+    static const uint8_t spec_id[33] = {
+        'S','p','e','c',' ','I','D',' ','E','v','e','n','t','0','3', 0,
+        0, 0, 0, 0,      /* platformClass: client */
+        0, 2, 2,         /* specVersionMinor 0, specVersionMajor 2, specErrata 2 */
+        2,               /* uintnSize: UINT64 */
+        1, 0, 0, 0,      /* numberOfAlgorithms */
+        0x0B, 0x00, 32, 0x00,   /* TPM_ALG_SHA256, 32-byte digests */
+        0                /* vendorInfoSize */
+    };
+    size_t plen = strlen(path) + 1, n = 4 + 4 + 4 + 2 + 32 + 4 + plen;
+    uint8_t *rec;
+    struct stat st;
+    int fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644), rc = -1;
+
+    if (fd < 0)
+        return -1;
+    if (fstat(fd, &st) != 0)
+        goto out;
+    if (st.st_size == 0) {
+        uint8_t hdr[4 + 4 + 20 + 4 + sizeof spec_id];
+        memset(hdr, 0, sizeof hdr);
+        put_le32(hdr + 4, EV_NO_ACTION);
+        put_le32(hdr + 28, (uint32_t)sizeof spec_id);
+        memcpy(hdr + 32, spec_id, sizeof spec_id);
+        if (write(fd, hdr, sizeof hdr) != (ssize_t)sizeof hdr)
+            goto out;
+    }
+    if (plen > 4096 || !(rec = malloc(n)))
+        goto out;
+    put_le32(rec, pcr);
+    put_le32(rec + 4, EV_IPL);
+    put_le32(rec + 8, 1);                       /* one digest */
+    rec[12] = 0x0B; rec[13] = 0x00;             /* TPM_ALG_SHA256 */
+    memcpy(rec + 14, d, 32);
+    put_le32(rec + 46, (uint32_t)plen);
+    memcpy(rec + 50, path, plen);
+    /* Shared memory (/dev/shmem) has nothing to sync and reports EINVAL. */
+    if (write(fd, rec, n) == (ssize_t)n && (fsync(fd) == 0 || errno == EINVAL || errno == ENOTSUP))
+        rc = 0;
+    free(rec);
+out:
+    if (close(fd) != 0)
+        rc = -1;
+    return rc;
+}
 
 static long next_seq(const char *log)
 {
@@ -368,6 +436,10 @@ static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *pa
         fprintf(stderr, "anchor-measure: cannot append to %s: %s\n", log, strerror(errno));
         return -1;
     }
+    if (g_binlog && binlog_append(g_binlog, pcr, d, path) != 0) {
+        fprintf(stderr, "anchor-measure: cannot append to %s: %s\n", g_binlog, strerror(errno));
+        return -1;
+    }
     if (!g_quiet) {
         printf("pcr%u += ", pcr);
         for (int i = 0; i < 8; i++)
@@ -380,8 +452,8 @@ static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *pa
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-q] file...\n"
-        "       anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-F] -x prog [args...]\n");
+        "usage: anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-b tcglog] [-q] file...\n"
+        "       anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-b tcglog] [-F] -x prog [args...]\n");
     exit(2);
 }
 
@@ -396,9 +468,9 @@ int main(int argc, char **argv)
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
-    const char *optstr = "+d:L:t:p:l:xFqe";
+    const char *optstr = "+d:L:t:p:l:b:xFqe";
 #else
-    const char *optstr = "d:L:t:p:l:xFqe";   /* POSIX getopt (QNX) already stops there */
+    const char *optstr = "d:L:t:p:l:b:xFqe";   /* POSIX getopt (QNX) already stops there */
 #endif
     while ((opt = getopt(argc, argv, optstr)) != -1) {
         switch (opt) {
@@ -408,6 +480,7 @@ int main(int argc, char **argv)
         case 't': tcp = optarg; break;
         case 'p': pcr = (unsigned)strtoul(optarg, NULL, 0); break;
         case 'l': log = optarg; break;
+        case 'b': g_binlog = optarg; break;
         case 'x': exec_mode = 1; break;
         case 'F': fail_open = 1; break;
         case 'q': g_quiet = 1; break;

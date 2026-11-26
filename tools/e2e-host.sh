@@ -14,6 +14,9 @@
 #   8. traces the AK to the TPM maker: EK certificate chain (and a look-alike CA
 #      rejected), AK attributes, credential activation (and another TPM's EK
 #      rejected).
+#   9. accepts the same evidence as a standard TCG binary event log, which
+#      tpm2_eventlog (tpm2-tools) independently replays to the PCR value the
+#      TPM holds, and catches an edit to that binary log.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -38,8 +41,8 @@ start_tpm() {   # a fresh TPM, as after a reboot of a new device
 }
 
 boot_device() { # measure the "image", then create an AK
-    rm -f "$W/events.jsonl"
-    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 10 -l "$W/events.jsonl" \
+    rm -f "$W/events.jsonl" "$W/events.bin"
+    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 10 -l "$W/events.jsonl" -b "$W/events.bin" \
         "$W/image/procnto" "$W/image/ecall" "$W/image/infotainment" "$W/image/model.bin" || return 1
     # No resource manager in front of the TPM, so free transient objects and
     # sessions after each step (otherwise TPM_RC_OBJECT_MEMORY, 0x902).
@@ -86,6 +89,33 @@ EOF
 start_tpm; boot_device || { echo "device boot failed"; exit 2; }
 N1=$(head -c 16 /dev/urandom | xxd -p); quote "$N1"
 out=$(verify "$N1"); [ $? -eq 0 ] && ok "trusted device is TRUSTED" || { bad "trusted device"; echo "$out"; }
+
+# 9. The same evidence as a TCG binary event log, the format firmware and
+#    standard tools use.
+out=$(verify "$N1" --log "$W/events.bin")
+[ $? -eq 0 ] && echo "$out" | grep -q "TCG binary log" && ok "TCG binary event log verifies the same quote" \
+    || { bad "TCG binary event log"; echo "$out"; }
+# tpm2_eventlog is an independent parser: its replay must equal PCR 10 in the TPM.
+el=$(tpm2_eventlog "$W/events.bin" 2>&1 | python3 -c '
+import re, sys
+t = sys.stdin.read()
+m = re.search(r"\b10\s*:\s*0x([0-9A-Fa-f]{64})", t[t.find("pcrs:"):] if "pcrs:" in t else "")
+print(m.group(1).lower() if m else "")')
+tpm=$(tpm2_pcrread sha256:10 2>/dev/null | sed -n 's/.*10 *: *0x\([0-9A-Fa-f]*\).*/\1/p' | tr 'A-F' 'a-f')
+if [ -n "$el" ] && [ "$el" = "$tpm" ]; then
+    ok "tpm2_eventlog replays Anchor's TCG log to the PCR value in the TPM"
+else
+    bad "tpm2_eventlog replay ($el) vs TPM PCR 10 ($tpm)"; tpm2_eventlog "$W/events.bin" 2>&1 | tail -15
+fi
+python3 - "$W/events.bin" "$W/events-edited.bin" <<'EOF'
+import sys
+d = bytearray(open(sys.argv[1], "rb").read())
+d[65 + 14] ^= 0xFF   # first byte of the first measurement's SHA-256 digest
+open(sys.argv[2], "wb").write(d)
+EOF
+out=$(verify "$N1" --log "$W/events-edited.bin")
+echo "$out" | grep -q "FAIL  event log matches" && ok "edited TCG binary event log is caught" \
+    || { bad "edited TCG log"; echo "$out"; }
 
 # 4. Replay: same quote, verifier's new nonce.
 N2=$(head -c 16 /dev/urandom | xxd -p)

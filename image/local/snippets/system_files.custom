@@ -16,6 +16,7 @@
 [perms=0555] bin/tpm2_startauthsession=usr/bin/tpm2_startauthsession
 [perms=0555] bin/tpm2_policysecret=usr/bin/tpm2_policysecret
 [perms=0555] bin/tpm2_activatecredential=usr/bin/tpm2_activatecredential
+[perms=0555] bin/tpm2_eventlog=usr/bin/tpm2_eventlog
 [perms=0555] bin/anchor-unhex=@ANCHOR_BUILD@/anchor-unhex
 [perms=0555] bin/anchor-fetch=@ANCHOR_BUILD@/anchor-fetch
 [perms=0555] bin/anchor-selftest.sh=@ANCHOR_IMAGE@/anchor-selftest.sh
@@ -23,3 +24,4 @@
 [perms=0444] etc/anchor/evil-model.bin=@ANCHOR_IMAGE@/evil-model.bin
 [perms=0444] etc/anchor/approved-pcr11.bin=@ANCHOR_IMAGE@/approved-pcr11.bin
 [perms=0444] etc/anchor/nonce=@ANCHOR_IMAGE@/nonce
+[perms=0444] etc/anchor/platform=@ANCHOR_IMAGE@/platform

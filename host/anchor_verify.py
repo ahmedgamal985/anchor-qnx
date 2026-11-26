@@ -9,7 +9,8 @@ Checks, in order (any failure means "not trusted"):
   1. the quote signature verifies with the device's attestation key (AK),
   2. the quote is fresh: it contains our nonce,
   3. the quoted PCR digest equals what the event log replays to
-     (so the log was not edited after the fact),
+     (so the log was not edited after the fact); the log can be Anchor's
+     JSON lines or a standard TCG binary event log,
   4. every measured file in the log is on the allowlist with the same hash.
 
 Inputs come from tpm2-tools on the device:
@@ -18,7 +19,7 @@ Inputs come from tpm2-tools on the device:
 
 Usage:
   anchor_verify.py --ak ak.pem --msg quote.msg --sig quote.sig --nonce HEX \
-                   --log anchor-events.jsonl --allow allowlist.json [--pcr 10] [--json]
+                   --log anchor-events.bin --allow allowlist.json [--pcr 10] [--json]
 Exit code: 0 trusted, 1 not trusted, 2 bad input.
 
 Needs: python3, the 'cryptography' package.
@@ -103,6 +104,69 @@ def verify_signature(ak_pem: bytes, msg: bytes, sig: bytes) -> None:
         raise ValueError("unsupported signature algorithm %#x" % alg)
 
 
+EV_NO_ACTION = 0x00000003
+SPEC_ID = b"Spec ID Event03\0"
+
+
+def parse_tcg_log(data: bytes) -> list:
+    """Parses a TCG crypto-agile binary event log (TCG PC Client Platform
+    Firmware Profile) into the same event dicts as the JSON log. Only the
+    SHA-256 digests are kept; every algorithm listed in the Spec ID event is
+    parsed so its digests can be skipped."""
+    pos = 0
+
+    def take(n):
+        nonlocal pos
+        if pos + n > len(data):
+            raise ValueError("truncated TCG event log")
+        b = data[pos:pos + n]
+        pos += n
+        return b
+
+    def u16(): return struct.unpack("<H", take(2))[0]
+    def u32(): return struct.unpack("<I", take(4))[0]
+
+    pcr, etype, digest, size = u32(), u32(), take(20), u32()
+    spec = take(size)
+    if pcr != 0 or etype != EV_NO_ACTION or digest != bytes(20) or not spec.startswith(SPEC_ID):
+        raise ValueError("not a TCG crypto-agile event log (no Spec ID event)")
+    if len(spec) < 28:
+        raise ValueError("truncated Spec ID event")
+    nalg = struct.unpack_from("<I", spec, 24)[0]
+    if len(spec) < 28 + 4 * nalg + 1:
+        raise ValueError("truncated Spec ID event")
+    sizes = dict(struct.unpack_from("<HH", spec, 28 + 4 * i) for i in range(nalg))
+    if sizes.get(TPM_ALG_SHA256) != 32:
+        raise ValueError("TCG event log has no SHA-256 bank")
+    events = []
+    while pos < len(data):
+        pcr, etype, count = u32(), u32(), u32()
+        digests = {}
+        for _ in range(count):
+            alg = u16()
+            if alg not in sizes:
+                raise ValueError("TCG event uses algorithm %#x not listed in the Spec ID event" % alg)
+            digests[alg] = take(sizes[alg])
+        event = take(u32())
+        if etype == EV_NO_ACTION:
+            continue
+        if TPM_ALG_SHA256 not in digests:
+            raise ValueError("TCG event without a SHA-256 digest")
+        events.append({"seq": len(events), "pcr": pcr, "alg": "sha256", "type": etype,
+                       "digest": digests[TPM_ALG_SHA256].hex(),
+                       "path": event.rstrip(b"\0").decode("utf-8", "replace")})
+    return events
+
+
+def load_events(path: str) -> tuple:
+    """Returns (events, format). JSON lines start with '{'; a TCG binary log
+    starts with its Spec ID event, whose first field (PCR 0) is four zero bytes."""
+    data = open(path, "rb").read()
+    if data[:1] == b"{" or not data.strip():
+        return [json.loads(l) for l in data.decode("utf-8").splitlines() if l.strip()], "json"
+    return parse_tcg_log(data), "tcg"
+
+
 def replay(events: list, pcr: int) -> bytes:
     value = bytes(32)
     for e in events:
@@ -136,12 +200,14 @@ def check(args) -> dict:
         step("quote covers the measurement PCR", False, "selection %s" % q["selection"])
         return report
 
-    events = [json.loads(l) for l in open(args.log, encoding="utf-8") if l.strip()]
+    events, fmt = load_events(args.log)
+    report["log_format"] = fmt
     expected_pcr = replay(events, args.pcr)
     expected_digest = hashlib.sha256(expected_pcr).digest()
     if not step("event log matches the quoted PCR (log not edited)",
                 q["pcr_digest"] == expected_digest,
-                "pcr%d replays to %s" % (args.pcr, expected_pcr.hex()[:16] + "...")):
+                "%s log, pcr%d replays to %s" % ("TCG binary" if fmt == "tcg" else "JSON",
+                                                 args.pcr, expected_pcr.hex()[:16] + "...")):
         return report
 
     allow = json.load(open(args.allow, encoding="utf-8"))

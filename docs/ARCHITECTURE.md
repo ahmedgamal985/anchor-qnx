@@ -22,7 +22,7 @@ Each link is checked by a test (see the last section).
    | signs
  Quote over PCR 9 + the verifier's nonce
    | equals the replay of
- Event log: one SHA-256 per boot-image file, in measurement order
+ Event log (TCG crypto-agile format): one SHA-256 per boot-image file
    | compared with
  Allowlist: the exact files of the release boot image
 ```
@@ -84,14 +84,22 @@ For systems that do not run `tabrm`: a resource manager with the Linux `/dev/tpm
 - `write()` sends one complete TPM command and runs it; `read()` returns the response, partial
   reads allowed; `poll()`/`select()` through `iofunc_notify`.
 - One open at a time (a second open gets `EBUSY`), because a TPM has one command in flight.
+- `-U uid[:gid]`: after mapping the registers and attaching the path, switch to that user and
+  deny and lock every ability, so a compromised driver can neither map other memory nor regain
+  root.
 - Daemonizes with `procmgr_daemon()` and logs to slog2.
 
 ### apps/anchor-measure
 
 Hashes files, extends a PCR with each digest (`TPM2_PCR_Extend`, SHA-256) and appends one
-JSON line per file to the event log. It reaches the TPM through `/dev/tpm0`, any TCTI module
+entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TCTI module
 (`-L lib[:config]`), or swtpm's TCP port for host tests.
 
+- `-b log` writes the TCG crypto-agile binary event log (TCG PC Client Platform Firmware
+  Profile): a Spec ID event, then one `TCG_PCR_EVENT2` per file with its SHA-256 digest and
+  path. Firmware, Linux and `tpm2_eventlog` use this format. Each record is one `write()` to an
+  `O_APPEND` file, so concurrent measurements never interleave.
+- `-l log` writes the same events as JSON lines, for people.
 - `-x` measures a program and then runs it. If the measurement cannot be recorded, the program
   is not run (exit 126). `-F` opts into fail open.
 - `-e` hashes only the read-only `PT_LOAD` segments of an ELF file. QNX patches its kernel
@@ -103,8 +111,33 @@ JSON line per file to the event log. It reaches the TPM through `/dev/tpm0`, any
 - `ifs_start.custom` starts `tabrm` with Anchor's TCTI straight from the boot image (IFS),
   then runs `anchor-boot.sh`.
 - `anchor-boot.sh` measures every file in `/proc/boot` into PCR 9 before the system partition
-  is mounted or any service starts. The event log goes to `/dev/shmem/anchor-events.jsonl`.
+  is mounted or any service starts. The logs go to `/dev/shmem/anchor-events.bin` (TCG) and
+  `/dev/shmem/anchor-events.jsonl`.
 - PCR use: 9 = boot image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
+
+### Least privilege and the QNX security policy
+
+- `tabrm` runs as user 40, the ID QNX's own images give it (`mkqnximage --tcg`). Anchor's TCTI
+  maps the TPM registers while it starts.
+- `devtpm-tis -U 40:40` switches user after start-up and denies and locks every ability.
+  Launched with `on -A root,mem_phys:<window>`, it can map only the TPM's 20 KB window; a map
+  anywhere else is refused (tested).
+- [image/secpol/anchor.secpol](../image/secpol/anchor.secpol) gives `tabrm_t` and `devtpm_t`
+  exactly what QNX's `secpolgenerate` saw them use on a real run, with physical memory
+  narrowed to the TPM window. After its type transition, `tabrm_t__run` keeps no ability
+  except logging. With `SECPOL=secure`, the whole QEMU image boots under `mkqnximage
+  --secpol=secure` with this policy, the base-system policy secpolgenerate wrote
+  ([qemu-base.secpol](../image/secpol/qemu-base.secpol)), and broad rights for the test
+  console only ([selftest-console.secpol](../image/secpol/selftest-console.secpol)).
+- Measured boot also covers the policy: in `--secpol=open` (policy generation) mode QNX swaps
+  `/proc/boot/libsecpol.so.1`, and the verifier reports it as CHANGED.
+
+### 64-bit Arm
+
+The TIS core has no architecture-specific code. On QEMU's Arm `virt` board, the sysbus
+`tpm-tis-device` sits at 0x0C000000 on the platform bus; the TCTI takes `base=0x0C000000` and
+`devtpm-tis` takes `-b 0x0C000000`. `tools/linux-probe/run-arm64.sh` runs the core there in CI,
+and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`.
 
 ### host/
 
@@ -115,9 +148,9 @@ JSON line per file to the event log. It reaches the TPM through `/dev/tpm0`, any
   restricted, sign), computes the AK name for the credential challenge, and derives the AK
   public key that the quote is then checked against.
 - `anchor_verify.py` checks, in order: the quote signature, the nonce, that the quote covers
-  exactly the expected PCR, that the event log replays to the quoted PCR value, and that every
-  measured file is on the allowlist. It names each CHANGED and UNKNOWN file. Exit 0 trusted,
-  1 not trusted, 2 bad input; `--json` for machines.
+  exactly the expected PCR, that the event log (TCG binary or JSON) replays to the quoted PCR
+  value, and that every measured file is on the allowlist. It names each CHANGED and UNKNOWN
+  file. Exit 0 trusted, 1 not trusted, 2 bad input; `--json` for machines.
 
 ### Attested AI model loading
 
@@ -132,15 +165,18 @@ whatever the software asks.
 |---|---|---|
 | TIS protocol is correct, including chip faults | `core/tests/test_tis.c` (14 tests, 95 checks, ASan + UBSan) | CI |
 | The tests would catch bugs | `tools/mutation_check.py` (10 of 10 caught) | CI |
-| The core drives a real TPM 2.0 device model | `tools/linux-probe/run.sh` (11/11) | CI |
-| Attestation, tamper detection, sealing, fail closed, chain of trust | `tools/e2e-host.sh` (12/12) | CI |
-| The whole system on QNX 8.0 | `tools/qnx-e2e.sh` | licensed host |
+| The core drives a real TPM 2.0 device model on x86 | `tools/linux-probe/run.sh` (11/11) | CI |
+| The same core on 64-bit Arm | `tools/linux-probe/run-arm64.sh` (11/11) | CI |
+| Attestation, TCG event log, tamper detection, sealing, fail closed, chain of trust | `tools/e2e-host.sh` (15/15) | CI |
+| The whole system on QNX 8.0, least privilege included | `tools/qnx-e2e.sh` (36/36) | licensed host |
 | An attacker-built boot image is caught and the implant named | `TAMPER=1 tools/qnx-e2e.sh` | licensed host |
+| The whole system under a QNX security policy in secure mode | `SECPOL=secure tools/qnx-e2e.sh` (37/37) | licensed host |
 
 ## Known limitations
 
-- QEMU and swtpm only, x86_64 only; no physical TPM tested.
+- QEMU and swtpm only; no physical TPM tested.
+- The full QNX system runs on x86_64. A QNX image for QEMU's Arm board needs the board support
+  package with `startup-qemu-virt`, which the SDP used here does not include.
 - Locality 0; TPM command cancel not implemented.
-- Event log is JSON lines, not the TCG binary event log format.
 - The manufacturer CA in the tests is swtpm's local CA; with a real chip the verifier would
   trust the chip maker's root certificate instead.

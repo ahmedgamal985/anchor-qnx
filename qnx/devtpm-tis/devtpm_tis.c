@@ -10,10 +10,11 @@
  *
  * Default target: QEMU's tpm-tis device at 0xFED40000 (backed by swtpm).
  *
- * Usage: devtpm-tis [-b base] [-l locality] [-n /dev/tpm0] [-S] [-v] [-f]
+ * Usage: devtpm-tis [-b base] [-l locality] [-n /dev/tpm0] [-U uid[:gid]] [-S] [-v] [-f]
  *   -b  physical base address of locality 0 (default 0xFED40000)
  *   -l  locality to use, 0..4 (default 0)
  *   -n  path to register (default /dev/tpm0)
+ *   -U  after start-up, run as this user with every ability denied and locked
  *   -S  do not send TPM2_Startup(CLEAR) at start
  *   -v  verbose
  *   -f  stay in the foreground (default: daemonize after the TPM answers)
@@ -22,6 +23,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -231,7 +233,7 @@ static int tpm_notify(resmgr_context_t *ctp, io_notify_t *msg, RESMGR_OCB_T *ocb
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: devtpm-tis [-b base] [-l locality] [-n path] [-S] [-v] [-f]\n");
+    fprintf(stderr, "usage: devtpm-tis [-b base] [-l locality] [-n path] [-U uid[:gid]] [-S] [-v] [-f]\n");
     exit(EXIT_FAILURE);
 }
 
@@ -255,20 +257,50 @@ static int send_startup(void)
     return 0;
 }
 
+
+/*
+ * -U uid[:gid]: once the registers are mapped and the path is attached, the
+ * driver needs no privilege at all. Switch to the given user, then deny and
+ * lock every ability in both domains, so a compromised driver can neither map
+ * other physical memory nor regain root.
+ */
+static int drop_privileges(const char *spec)
+{
+    char *end;
+    unsigned long uid = strtoul(spec, &end, 10), gid = uid;
+
+    if (end == spec || (*end && *end != ':'))
+        return -1;
+    if (*end == ':') {
+        const char *g = end + 1;
+        gid = strtoul(g, &end, 10);
+        if (end == g || *end)
+            return -1;
+    }
+    if (uid == 0 || setgroups(0, NULL) != 0 || setgid((gid_t)gid) != 0 || setuid((uid_t)uid) != 0)
+        return -1;
+    if (procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY |
+                           PROCMGR_AOP_LOCK | PROCMGR_AID_EOL) != EOK)
+        return -1;
+    logmsg(SLOG2_INFO, "running as uid %lu gid %lu with all abilities denied and locked", uid, gid);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     uint64_t base = TIS_BASE_ADDRESS;
-    const char *path = DEFAULT_PATH;
+    const char *path = DEFAULT_PATH, *drop_to = NULL;
     int locality = 0, skip_startup = 0, foreground = 0, opt, rc;
     resmgr_attr_t rattr;
     dispatch_t *dpp;
     dispatch_context_t *ctp;
 
-    while ((opt = getopt(argc, argv, "b:l:n:Svf")) != -1) {
+    while ((opt = getopt(argc, argv, "b:l:n:U:Svf")) != -1) {
         switch (opt) {
         case 'b': base = strtoull(optarg, NULL, 0); break;
         case 'l': locality = atoi(optarg); break;
         case 'n': path = optarg; break;
+        case 'U': drop_to = optarg; break;
         case 'S': skip_startup = 1; break;
         case 'v': g_verbose = 1; break;
         case 'f': foreground = 1; break;
@@ -323,6 +355,10 @@ int main(int argc, char **argv)
 
     if (!foreground && procmgr_daemon(EXIT_SUCCESS, PROCMGR_DAEMON_NOCLOSE) == -1) {
         logmsg(SLOG2_ERROR, "procmgr_daemon: %s", strerror(errno));
+        return EXIT_FAILURE;
+    }
+    if (drop_to && drop_privileges(drop_to) != 0) {
+        logmsg(SLOG2_ERROR, "cannot drop privileges to %s: %s", drop_to, strerror(errno));
         return EXIT_FAILURE;
     }
 

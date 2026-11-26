@@ -6,18 +6,26 @@
  * resource manager exists. Every check prints PASS or FAIL; exit code 0 = all pass.
  * SPDX-License-Identifier: Apache-2.0
  */
-#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "../../core/sha256.h"
 #include "../../core/tis_core.h"
+
+/* Physical address of the TPM registers: 0xFED40000 on x86 (ISA tpm-tis),
+   0x0C000000 on the QEMU Arm virt board (sysbus tpm-tis-device). */
+#ifndef PROBE_BASE
+#define PROBE_BASE TIS_BASE_ADDRESS
+#endif
 
 static volatile uint8_t *regs;
 static int failures, checks;
@@ -105,7 +113,7 @@ static int cmp_u64(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-int main(void)
+static int run_probe(void)
 {
     static const tis_hal_t hal = { NULL, hal_rd8, hal_rd32, hal_wr8, hal_wr32, hal_now, hal_sleep };
     size_t n = 0;
@@ -113,8 +121,8 @@ int main(void)
 
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("open /dev/mem"); return 2; }
-    void *m = mmap(NULL, TIS_MMIO_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, TIS_BASE_ADDRESS);
-    if (m == MAP_FAILED) { perror("mmap 0xFED40000"); return 2; }
+    void *m = mmap(NULL, TIS_MMIO_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, PROBE_BASE);
+    if (m == MAP_FAILED) { perror("mmap TPM registers"); return 2; }
     regs = m;
 
     int irc = tis_init(&dev, &hal, 0);
@@ -204,4 +212,22 @@ int main(void)
 
     printf("\nRESULT %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
+}
+
+/*
+ * As the guest's init (PID 1, no shell in the initramfs), mount /dev, run the
+ * checks, print the result markers and power off. Otherwise just run them.
+ */
+int main(void)
+{
+    if (getpid() != 1)
+        return run_probe();
+    mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
+    printf("ANCHOR-PROBE-START\n");
+    int rc = run_probe();
+    printf("ANCHOR-PROBE-EXIT %d\n", rc);
+    fflush(stdout);
+    sync();
+    reboot(RB_POWER_OFF);
+    return rc;
 }
