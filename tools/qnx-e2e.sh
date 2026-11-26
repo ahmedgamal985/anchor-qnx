@@ -27,9 +27,14 @@ SUM="$OUT/summary.txt"; : > "$SUM"
 say() { echo "$*" | tee -a "$SUM"; }
 
 # ---- tools on the host
+if ! command -v qemu-system-x86_64 >/dev/null || ! command -v swtpm >/dev/null; then
+    echo "installing qemu and swtpm (Cloud Shell does not keep packages between sessions)..."
+    sudo apt-get update -qq > "$OUT/apt.log" 2>&1
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-system-x86 swtpm swtpm-tools \
+        >> "$OUT/apt.log" 2>&1
+fi
 for t in qemu-system-x86_64 swtpm; do
-    command -v $t >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-        qemu-system-x86 swtpm swtpm-tools > "$OUT/apt.log" 2>&1; break; }
+    command -v $t >/dev/null || { say "STOP: $t is not installed"; tail -20 "$OUT/apt.log" | tee -a "$SUM"; exit 1; }
 done
 python3 -c "import cryptography" 2>/dev/null || python3 -m pip install -q --user cryptography > "$OUT/pip.log" 2>&1
 
