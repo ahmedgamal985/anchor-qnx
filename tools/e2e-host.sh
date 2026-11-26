@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# End-to-end attestation test on a Linux host, against a fresh swtpm.
+# Plays the device side with the same anchor-measure code that runs on QNX
+# (over swtpm's TCP channel instead of /dev/tpm0), and tpm2-tools for the
+# attestation key and the quote. Then checks that anchor-verify:
+#   1. trusts a device running exactly the allowlisted files,
+#   2. names the file that changed when one binary is swapped,
+#   3. catches an event log edited after the fact,
+#   4. rejects a replayed quote (wrong nonce),
+#   5. rejects a quote signed by another key,
+#   6. refuses to launch a program when the TPM is unreachable (fail closed),
+#   7. releases a secret sealed to the AI model's PCR only while the model is
+#      the approved one (attested AI model loading).
+# Exit 0 only if all seven behave as expected.
+#
+# Needs: gcc, swtpm, tpm2-tools, python3-cryptography.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+W="$ROOT/build/e2e"
+PORT=2321
+export TPM2TOOLS_TCTI="swtpm:host=127.0.0.1,port=$PORT"
+pass=0; fail=0
+
+ok()   { echo "PASS  $*"; pass=$((pass+1)); }
+bad()  { echo "FAIL  $*"; fail=$((fail+1)); }
+quiet(){ "$@" >/dev/null 2>&1; }
+
+start_tpm() {   # a fresh TPM, as after a reboot of a new device
+    pkill -f "swtpm socket.*--server type=tcp,port=$PORT" 2>/dev/null; sleep 0.3
+    rm -rf "$W/tpm" && mkdir -p "$W/tpm"
+    swtpm socket --tpm2 --tpmstate dir="$W/tpm" --flags not-need-init,startup-clear \
+        --server type=tcp,port=$PORT --ctrl type=tcp,port=$((PORT+1)) --daemon
+    sleep 0.5
+}
+
+boot_device() { # measure the "image", then create an AK
+    rm -f "$W/events.jsonl"
+    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 10 -l "$W/events.jsonl" \
+        "$W/image/procnto" "$W/image/ecall" "$W/image/infotainment" "$W/image/model.bin" || return 1
+    # No resource manager in front of the TPM, so free transient objects and
+    # sessions after each step (otherwise TPM_RC_OBJECT_MEMORY, 0x902).
+    quiet tpm2_createek -c "$W/ek.ctx" -G ecc -u "$W/ek.pub" || return 1
+    flush
+    quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa \
+        -u "$W/ak.pem" -f pem -n "$W/ak.name" || return 1
+    flush
+}
+
+flush() { quiet tpm2_flushcontext -t; quiet tpm2_flushcontext -s; }
+
+quote() {       # $1 = nonce
+    quiet tpm2_quote -c "$W/ak.ctx" -l sha256:10 -q "$1" -m "$W/quote.msg" \
+        -s "$W/quote.sig" -o "$W/quote.pcrs" -g sha256
+    local rc=$?
+    flush
+    return $rc
+}
+
+verify() {      # $1 = nonce, rest = extra args; prints the verdict line
+    python3 "$ROOT/host/anchor_verify.py" --ak "$W/ak.pem" --msg "$W/quote.msg" \
+        --sig "$W/quote.sig" --nonce "$1" --log "$W/events.jsonl" --allow "$W/allow.json" "${@:2}"
+}
+
+rm -rf "$W" && mkdir -p "$W/image"
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/core" \
+    "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" \
+    -o "$W/anchor-measure" || { echo "build failed"; exit 2; }
+
+# A pretend boot image: kernel, the safety app, infotainment and an AI model.
+head -c 200000 /dev/urandom > "$W/image/procnto"
+printf '#!/bin/sh\necho eCall ready\n' > "$W/image/ecall"; chmod +x "$W/image/ecall"
+head -c 50000 /dev/urandom > "$W/image/infotainment"
+head -c 300000 /dev/urandom > "$W/image/model.bin"
+python3 - "$W" <<'EOF'
+import hashlib, json, pathlib, sys
+w = pathlib.Path(sys.argv[1])
+allow = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((w / "image").iterdir())}
+(w / "allow.json").write_text(json.dumps(allow, indent=2))
+EOF
+
+# 1. Good device.
+start_tpm; boot_device || { echo "device boot failed"; exit 2; }
+N1=$(head -c 16 /dev/urandom | xxd -p); quote "$N1"
+out=$(verify "$N1"); [ $? -eq 0 ] && ok "trusted device is TRUSTED" || { bad "trusted device"; echo "$out"; }
+
+# 4. Replay: same quote, verifier's new nonce.
+N2=$(head -c 16 /dev/urandom | xxd -p)
+out=$(verify "$N2"); echo "$out" | grep -q "FAIL  quote is fresh" && ok "replayed quote is rejected" || { bad "replay"; echo "$out"; }
+
+# 3. Log edited after the fact: hide the infotainment line's real digest.
+cp "$W/events.jsonl" "$W/events.orig"
+python3 - "$W/events.jsonl" <<'EOF'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1])]
+lines[2]["digest"] = "00" * 32
+open(sys.argv[1], "w").write("".join(json.dumps(l) + "\n" for l in lines))
+EOF
+out=$(verify "$N1"); echo "$out" | grep -q "FAIL  event log matches" && ok "edited event log is caught" || { bad "edited log"; echo "$out"; }
+cp "$W/events.orig" "$W/events.jsonl"
+
+# 5. Quote checked against a different key.
+openssl ecparam -name prime256v1 -genkey -noout -out "$W/other.key" 2>/dev/null
+openssl ec -in "$W/other.key" -pubout -out "$W/other.pem" 2>/dev/null
+out=$(python3 "$ROOT/host/anchor_verify.py" --ak "$W/other.pem" --msg "$W/quote.msg" --sig "$W/quote.sig" \
+      --nonce "$N1" --log "$W/events.jsonl" --allow "$W/allow.json")
+echo "$out" | grep -q "FAIL  quote signed" && ok "foreign key is rejected" || { bad "foreign key"; echo "$out"; }
+
+# 2. Tampered model: swap model.bin, reboot, measure, quote.
+head -c 300000 /dev/urandom > "$W/image/model.bin"
+start_tpm; boot_device || { echo "device boot failed"; exit 2; }
+N3=$(head -c 16 /dev/urandom | xxd -p); quote "$N3"
+out=$(verify "$N3")
+if [ $? -eq 1 ] && echo "$out" | grep -q "CHANGED  $W/image/model.bin"; then
+    ok "swapped AI model is NOT TRUSTED and named"
+else
+    bad "swapped model"; echo "$out"
+fi
+
+# 7. Attested AI model loading: a credential sealed to PCR 11 (the model's PCR)
+#    unseals only while the approved model was measured.
+seal_and_try() {   # $1 = model file; prints UNSEALED:<secret> or LOCKED
+    start_tpm
+    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 11 -l "$W/model-events.jsonl" "$1" || { echo NOMEASURE; return; }
+    quiet tpm2_createprimary -C o -c "$W/prim.ctx"; flush
+    # The policy is computed from the APPROVED model's PCR 11 value, not the current one.
+    quiet tpm2_createpolicy --policy-pcr -l sha256:11 -f "$W/approved-pcr11.bin" -L "$W/pol.dat"
+    printf 'actuator-key-42' | quiet tpm2_create -C "$W/prim.ctx" -L "$W/pol.dat" -i- \
+        -u "$W/seal.pub" -r "$W/seal.priv"; flush
+    quiet tpm2_load -C "$W/prim.ctx" -u "$W/seal.pub" -r "$W/seal.priv" -c "$W/seal.ctx"; flush
+    local s; s=$(tpm2_unseal -c "$W/seal.ctx" -p pcr:sha256:11 2>/dev/null) && echo "UNSEALED:$s" || echo LOCKED
+    flush
+}
+cp "$W/image/model.bin" "$W/approved-model.bin"
+python3 - "$W" <<'EOF'
+import hashlib, pathlib, sys
+w = pathlib.Path(sys.argv[1])
+d = hashlib.sha256((w / "approved-model.bin").read_bytes()).digest()
+(w / "approved-pcr11.bin").write_bytes(hashlib.sha256(bytes(32) + d).digest())
+EOF
+r1=$(seal_and_try "$W/approved-model.bin")
+head -c 300000 /dev/urandom > "$W/evil-model.bin"
+r2=$(seal_and_try "$W/evil-model.bin")
+if [ "$r1" = "UNSEALED:actuator-key-42" ] && [ "$r2" = "LOCKED" ]; then
+    ok "sealed actuator key opens for the approved model only"
+else
+    bad "sealed key (approved: $r1, swapped: $r2)"
+fi
+
+# 6. Fail closed: no TPM reachable, the launch is refused.
+pkill -f "swtpm socket.*--server type=tcp,port=$PORT"; sleep 0.3
+"$W/anchor-measure" -q -t 127.0.0.1:$PORT -l "$W/x.jsonl" -x "$W/image/ecall" >/dev/null 2>&1
+[ $? -eq 126 ] && ok "launch refused when the TPM is unreachable (fail closed)" || bad "fail closed"
+
+echo; echo "$pass passed, $fail failed"
+[ $fail -eq 0 ]
