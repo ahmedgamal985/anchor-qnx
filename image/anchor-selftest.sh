@@ -40,11 +40,56 @@ check "QNX tpm2_pcrread reads PCR 9 (boot image)" "tpm2_pcrread sha256:9 | grep 
 
 # Attestation: an AK under the EK, and a quote over PCR 9 with the verifier's nonce.
 check "QNX tpm2-tools create an EK and an attestation key" \
-  "tpm2_createek -c ek.ctx -G ecc -u ek.pub && tpm2_createak -C ek.ctx -c ak.ctx -G ecc -g sha256 -s ecdsa -u ak.pem -f pem -n ak.name"
+  "tpm2_createek -c ek.ctx -G rsa -u ek.pub && tpm2_createak -C ek.ctx -c ak.ctx -G ecc -g sha256 -s ecdsa -u ak.pub -n ak.name"
 flush
 check "signed quote over PCR 9 with the verifier's nonce" \
   "tpm2_quote -c ak.ctx -l sha256:9 -q $(cat $E/nonce) -m quote.msg -s quote.sig -g sha256"
 flush
+check "EK certificate read from the TPM's NV memory" \
+  "tpm2_nvread -C o -o ekcert.der 0x01c00002"
+flush
+
+# Chain of trust: the verifier encrypts a challenge to this TPM's EK, bound to
+# the AK's name, and sends it over the console. Only the TPM that holds the EK
+# can decrypt it, and only for a key with exactly that name. It also sends a
+# second challenge made for another TPM's EK, which must not open.
+dump ek.pub ek.pub
+dump ak.pub ak.pub
+dump ekcert.der ekcert.der
+if [ -t 0 ]; then exec 5<&0; else exec 5< /dev/ser1; fi
+: > $W/cred.hex; : > $W/cred-wrong.hex; cur=$W/cred.hex
+echo "ANCHOR-NEED-CREDENTIAL"
+while read -r -u5 line; do
+    case "$line" in
+        *ANCHOR-CRED-NEXT*) cur=$W/cred-wrong.hex ;;
+        *ANCHOR-CRED-END*)  break ;;
+        *) echo "$line" >> $cur ;;
+    esac
+done
+exec 5<&-
+activate() {   # $1 = credential blob from the verifier; writes answer.bin
+    rm -f answer.bin
+    tpm2_startauthsession --policy-session -S s.ctx &&
+    tpm2_policysecret -S s.ctx -c e &&
+    tpm2_activatecredential -c ak.ctx -C ek.ctx -i "$1" -o answer.bin -P session:s.ctx
+    rc=$?
+    tpm2_flushcontext s.ctx > /dev/null 2>&1; flush
+    return $rc
+}
+/system/bin/anchor-unhex < $W/cred.hex > cred.bin
+/system/bin/anchor-unhex < $W/cred-wrong.hex > cred-wrong.bin
+if activate cred.bin > $W/out.txt 2>&1 && test -s answer.bin; then
+    echo "ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)"; pass=$((pass+1))
+    dump answer.bin answer.bin
+else
+    echo "ANCHOR FAIL TPM answers the verifier's challenge for this AK (credential activation)"; fail=$((fail+1))
+    sed -n '1,8p' $W/out.txt | sed 's/^/ANCHOR    /'
+fi
+if activate cred-wrong.bin > $W/out.txt 2>&1; then
+    echo "ANCHOR FAIL a challenge made for another TPM's EK opened"; fail=$((fail+1))
+else
+    echo "ANCHOR PASS a challenge made for another TPM's EK cannot be answered"; pass=$((pass+1))
+fi
 
 # Attested AI model: a key sealed to PCR 11 (the model PCR) opens only while
 # exactly the approved model has been measured.
@@ -98,7 +143,6 @@ check "tabrm back in charge after the standalone driver" "tpm2_getrandom --hex 8
 rc=$?
 check "launch refused when the TPM cannot record the measurement (rc $rc)" "test $rc -eq 126"
 
-dump ak.pem ak.pem
 dump quote.msg quote.msg
 dump quote.sig quote.sig
 dump events.jsonl /dev/shmem/anchor-events.jsonl

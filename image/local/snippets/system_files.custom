@@ -12,6 +12,11 @@
 [perms=0555] bin/tpm2_unseal=usr/bin/tpm2_unseal
 [perms=0555] bin/tpm2_flushcontext=usr/bin/tpm2_flushcontext
 [perms=0555] bin/tpm2_readpublic=usr/bin/tpm2_readpublic
+[perms=0555] bin/tpm2_nvread=usr/bin/tpm2_nvread
+[perms=0555] bin/tpm2_startauthsession=usr/bin/tpm2_startauthsession
+[perms=0555] bin/tpm2_policysecret=usr/bin/tpm2_policysecret
+[perms=0555] bin/tpm2_activatecredential=usr/bin/tpm2_activatecredential
+[perms=0555] bin/anchor-unhex=@ANCHOR_BUILD@/anchor-unhex
 [perms=0555] bin/anchor-selftest.sh=@ANCHOR_IMAGE@/anchor-selftest.sh
 [perms=0444] etc/anchor/model.bin=@ANCHOR_IMAGE@/model.bin
 [perms=0444] etc/anchor/evil-model.bin=@ANCHOR_IMAGE@/evil-model.bin

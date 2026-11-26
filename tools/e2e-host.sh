@@ -11,9 +11,12 @@
 #   6. refuses to launch a program when the TPM is unreachable (fail closed),
 #   7. releases a secret sealed to the AI model's PCR only while the model is
 #      the approved one (attested AI model loading).
-# Exit 0 only if all seven behave as expected.
+#   8. traces the AK to the TPM maker: EK certificate chain (and a look-alike CA
+#      rejected), AK attributes, credential activation (and another TPM's EK
+#      rejected).
+# Exit 0 only if every check behaves as expected.
 #
-# Needs: gcc, swtpm, tpm2-tools, python3-cryptography.
+# Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -147,6 +150,67 @@ if [ "$r1" = "UNSEALED:actuator-key-42" ] && [ "$r2" = "LOCKED" ]; then
 else
     bad "sealed key (approved: $r1, swapped: $r2)"
 fi
+
+# 8. Chain of trust to the TPM maker: the EK certificate chains to the
+#    manufacturer CA, and the AK is proven to live in that same TPM by
+#    credential activation (only the TPM holding the EK can decrypt the
+#    challenge, and it does so only for a key with the AK's exact name).
+pkill -f "swtpm socket.*--server type=tcp,port=$PORT" 2>/dev/null; sleep 0.3
+rm -rf "$W/tpm" "$W/ca"
+mapfile -t CA_CERTS < <(bash "$ROOT/tools/make-tpm-state.sh" "$W/tpm" "$W/ca")
+swtpm socket --tpm2 --tpmstate dir="$W/tpm" --flags not-need-init,startup-clear \
+    --server type=tcp,port=$PORT --ctrl type=tcp,port=$((PORT+1)) --daemon
+sleep 0.5
+C="python3 $ROOT/host/anchor_credential.py"
+quiet tpm2_createek -c "$W/ek.ctx" -G rsa -u "$W/ek.pub"; flush
+quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak.pub" -n "$W/ak.name"; flush
+quiet tpm2_nvread -C o -o "$W/ekcert.der" 0x01c00002; flush
+out=$($C ekcert "$W/ekcert.der" "$W/ek.pub" "${CA_CERTS[@]}")
+[ $? -eq 0 ] && ok "EK certificate chains to the manufacturer CA and certifies this EK" \
+    || { bad "EK certificate"; echo "$out"; }
+# A look-alike issuer: the same name as the real one, a different key.
+python3 - "${CA_CERTS[0]}" "$W/fake-ca.pem" <<'PY'
+import datetime, sys
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+real = x509.load_pem_x509_certificate(open(sys.argv[1], "rb").read())
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+now = datetime.datetime.now(datetime.timezone.utc)
+fake = (x509.CertificateBuilder().subject_name(real.subject).issuer_name(real.subject)
+        .public_key(key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256()))
+open(sys.argv[2], "wb").write(fake.public_bytes(serialization.Encoding.PEM))
+PY
+out=$($C ekcert "$W/ekcert.der" "$W/ek.pub" "$W/fake-ca.pem" "${CA_CERTS[1]}")
+echo "$out" | grep -q "FAIL  EK certificate chains" && ok "EK certificate is rejected under a look-alike CA" \
+    || { bad "look-alike CA accepted"; echo "$out"; }
+out=$($C ak "$W/ak.pub" "$W/ak-from-tpm.pem"); [ $? -eq 0 ] \
+    && ok "AK is a restricted signing key that cannot leave the TPM" || { bad "AK attributes"; echo "$out"; }
+
+activate() {    # $1 = EK public to encrypt the challenge to; prints the answer or NOANSWER
+    head -c 16 /dev/urandom > "$W/secret.bin"
+    quiet tpm2_makecredential -T none -u "$1" -s "$W/secret.bin" \
+        -n "$($C name "$W/ak.pub")" -o "$W/cred.bin" || { echo NOCRED; return; }
+    quiet tpm2_startauthsession --policy-session -S "$W/s.ctx"
+    quiet tpm2_policysecret -S "$W/s.ctx" -c e
+    if quiet tpm2_activatecredential -c "$W/ak.ctx" -C "$W/ek.ctx" -i "$W/cred.bin" \
+           -o "$W/answer.bin" -P "session:$W/s.ctx"; then
+        cmp -s "$W/secret.bin" "$W/answer.bin" && echo MATCH || echo WRONG
+    else
+        echo NOANSWER
+    fi
+    quiet tpm2_flushcontext "$W/s.ctx"; flush
+}
+r=$(activate "$W/ek.pub")
+[ "$r" = MATCH ] && ok "TPM answers the verifier's challenge for this AK (credential activation)" \
+    || bad "credential activation ($r)"
+$C wrongek "$W/ek.pub" "$W/wrong-ek.pub"
+r=$(activate "$W/wrong-ek.pub")
+[ "$r" = NOANSWER ] && ok "a challenge for another TPM's EK cannot be answered" \
+    || bad "wrong-EK challenge ($r)"
 
 # 6. Fail closed: no TPM reachable, the launch is refused.
 pkill -f "swtpm socket.*--server type=tcp,port=$PORT"; sleep 0.3

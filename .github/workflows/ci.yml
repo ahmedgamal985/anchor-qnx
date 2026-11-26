@@ -1,0 +1,41 @@
+name: ci
+
+# Everything here runs without the QNX SDP: the portable TIS core and its
+# fault-injection simulator, the mutation check, the Linux-guest probe against
+# QEMU's real tpm-tis device, and the host attestation suite against swtpm.
+# The QNX on-target suite (tools/qnx-e2e.sh) needs the SDP and runs on a
+# licensed host.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (ASan + UBSan)
+        run: |
+          mkdir -p build
+          gcc -std=c11 -Wall -Wextra -Wconversion -Werror -O2 -g \
+              -fsanitize=address,undefined -fno-sanitize-recover=all \
+              core/tis_core.c core/tests/sim_tis.c core/tests/test_tis.c -o build/test_tis
+          ./build/test_tis
+      - name: Mutation check (every injected bug must be caught)
+        run: python3 tools/mutation_check.py
+
+  tpm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU, swtpm, tpm2-tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 swtpm swtpm-tools tpm2-tools \
+              busybox-static cpio python3-cryptography
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+      - name: TIS core against QEMU's real tpm-tis device (Linux guest + swtpm)
+        run: bash tools/linux-probe/run.sh
+      - name: Attestation suite against swtpm
+        run: bash tools/e2e-host.sh
