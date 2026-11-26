@@ -116,7 +116,9 @@ SECPOL_ARGS=()
 # The base system's policy (from secpolgenerate) differs per board: its drivers
 # use different interrupts and memory. anchor.secpol names QEMU x86_64's TPM
 # window; use this board's.
-BASE_POLICY="$ROOT/image/secpol/qemu-base$SUF.secpol"
+BASE_POLICY="$ROOT/image/secpol/qemu-base.secpol"
+[ "$ARCH" = aarch64le ] && BASE_POLICY="$ROOT/image/secpol/qemu-base-aarch64le.secpol"
+[ -f "$BASE_POLICY" ] || { echo "missing $BASE_POLICY"; exit 2; }
 anchor_policy() {
     sed "s|4275306496-4275326975|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" "$ROOT/image/secpol/anchor.secpol"
 }
