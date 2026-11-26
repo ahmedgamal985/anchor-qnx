@@ -27,6 +27,22 @@ and tested without a TPM board. The whole system also runs on 64-bit Arm.
 
 Built for the QNX Global Hackathon 2026, Low-level Software category.
 
+![How Anchor works: firmware, Anchor and the model loader record into the TPM; a remote verifier checks a signed quote; keys sealed in the TPM open only for the release image and the approved AI model](docs/img/anchor-overview.png)
+
+### In 60 seconds
+
+| | Result on QNX OS 8.0 | Log |
+|---|---|---|
+| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4 and PCR 9 as predicted before boot, 104 files, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
+| Same image rebuilt with one implant | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
+| Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
+| Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
+| Whole system under a QNX security policy | 49/49; only the model loader may reach the TPM | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
+| All of it on 64-bit Arm | 45/45, 44/44, 45/45, 49/49 | [qnx-arm-*.txt](docs/evidence/) |
+
+Demo video (under 3 minutes): see the Devpost page. Every terminal line in it is copied from
+the logs above.
+
 ## Why
 
 - The non-commercial QNX SDP 8.0 ships the TPM software stack but not a module that talks to a

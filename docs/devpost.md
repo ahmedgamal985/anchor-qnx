@@ -1,7 +1,13 @@
 # Devpost page draft: Anchor
 
-**Tagline:** A TPM 2.0 root of trust for QNX OS 8.0: measured boot, remote attestation and
-secrets only the release image can use, rooted in UEFI firmware and tested end to end on QNX.
+**Tagline:** A TPM 2.0 root of trust for QNX OS 8.0: measured boot from UEFI firmware, remote
+attestation, and AI models that cannot be swapped.
+
+(Devpost limits the tagline to 200 characters; this one is 131.)
+
+**Gallery images:** the eight PNGs from the video build (cover, how it works, the stack,
+predicted PCRs, the attacker's image, the AI model, rollback, results). **Video:** the YouTube
+link. **Try it out:** the GitHub repository and the codelab.
 
 **Category:** Low-level Software
 
@@ -81,13 +87,21 @@ and UNECE R155 ask for exactly this kind of integrity protection.
   by UEFI before it runs, and the verifier requires exactly the release image's files.
 - QNX's UEFI image has no relocations and loads at 20 MB, where OVMF already lives; the test
   image is rebuilt with the same `mkifs` command to load at 256 MB.
+- A fair test of a swapped AI model is subtle: loading a second model into PCR 11 changes it
+  whatever the model is. The self-test seals the key to the value the approved model would
+  produce at that moment, so the model is the only difference.
+- On Arm the base system's security policy differs (other interrupts and memory for the virtio
+  drivers); we generated it on the Arm board with `secpolgenerate`.
 - The QEMU image runs an interactive shell on the serial console, which swallowed the
   verifier's challenge; the device now fetches it over the network, as a product would.
 
 ## Accomplishments that we're proud of
 
-- 41 checks pass on QNX 8.0 booted through UEFI firmware, 40 with direct boot, and 41 with the
-  whole system under a QNX security policy in secure mode.
+- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 46/46, attacker image
+  45/45, rollback 46/46, direct boot 45/45 and 44/44, secure mode 49/49. 64-bit Arm: 45/45,
+  44/44, 45/45, 49/49. Logs and verifier reports are in the repository.
+- A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
+  never got the actuator key.
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the
   verifier still names the implant; the vehicle data key stays locked on it.
 - The host predicts the firmware's PCR 4 and Anchor's PCR 9 from the release image alone, and
@@ -104,10 +118,10 @@ hostile review of our own code found problems a happy-path test never would.
 ## What's next
 
 - A physical TPM module on a real Arm board.
-- Upstreaming the TCTI module and a QNX codelab.
+- Upstreaming the TCTI module; the codelab is submitted to qnx/codelabs.
 - Remote attestation over a standard protocol (for example the Keylime or RATS formats).
 
 ## Built with
 
 C11, QNX OS 8.0, QNX SDP 8.0 (qcc, mkqnximage, mkifs, resmgr, tabrm, tss2, tpm2-tools, secpol),
-QEMU, OVMF (EDK II), swtpm, Python, cryptography, libFuzzer, GitHub Actions.
+QEMU, OVMF (EDK II), swtpm, Python, NumPy, cryptography, libFuzzer, claat, GitHub Actions.
