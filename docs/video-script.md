@@ -14,7 +14,7 @@ Screen recording of a terminal plus a few diagram slides. Voice-over in English.
 | 1:55 | `TAMPER=1 bash tools/qnx-e2e.sh`; verifier output with UNKNOWN /proc/boot/rogue-service, NOT TRUSTED | "Now an attacker rebuilds the boot image with an implant. The quote is valid and the log is honest, so the verifier can name exactly what changed: the rogue service." |
 | 2:20 | Console: sealed key opens, then stays locked after the model swap | "AI models get the same treatment. A key sealed to the approved model opens. Swap the model and the TPM keeps it locked." |
 | 2:35 | Console: tabrm killed and restarted, PCR 9 unchanged; fail closed rc 126 | "Kill the resource manager: the evidence lives in the TPM and survives. No TPM: no launch." |
-| 2:45 | README "For judges" table, CI badge | "Every claim has a test: 95 unit checks, mutation testing, a Linux probe, 12 host scenarios, and 23 checks on QNX. Anchor: a root of trust for QNX." |
+| 2:45 | README "For judges" table, CI badge | "Every claim has a test: 95 unit checks, mutation testing, a Linux probe, 12 host scenarios, and 30 checks on QNX. Anchor: a root of trust for QNX." |
 
 Recording notes:
 - Use the real run, not a mock-up. Speed up the image build in editing and say so on screen.

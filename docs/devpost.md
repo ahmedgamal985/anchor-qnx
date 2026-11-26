@@ -58,7 +58,7 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 
 ## Accomplishments that we're proud of
 
-- 23 checks pass on a real QNX 8.0 boot, including killing and restarting the TPM resource
+- 30 checks pass on a real QNX 8.0 boot, including killing and restarting the TPM resource
   manager without losing the boot measurements.
 - An implant slipped into the boot image is reported by name, even though the attacker's
   device signs a perfectly valid quote.

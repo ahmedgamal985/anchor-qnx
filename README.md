@@ -41,7 +41,7 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py), [tools/make-tpm-state.sh](tools/make-tpm-state.sh) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are both rejected |
 | Attested AI model loading | [image/anchor-selftest.sh](image/anchor-selftest.sh) | key sealed to PCR 11 opens for the approved model, stays locked after a swap |
 | Fail closed | `anchor-measure -x` | no TPM, no launch (exit 126) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | builds the image, boots it with a TPM, runs 20 on-target checks and 3 host checks: **23/23** |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | builds the image, boots it with a TPM, runs 24 on-target checks and 6 host checks: **30/30** |
 | Tamper demo on QNX 8.0 | `TAMPER=1 tools/qnx-e2e.sh` | an implant added to the boot image is reported by name, device NOT TRUSTED |
 
 ## Results from the latest QNX 8.0 run
@@ -56,6 +56,10 @@ ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
 ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
 ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
 ANCHOR PASS signed quote over PCR 9 with the verifier's nonce
+ANCHOR PASS EK certificate read from the TPM's NV memory
+ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
+ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
+ANCHOR PASS a challenge made for another TPM's EK cannot be answered
 ANCHOR PASS approved AI model measured into PCR 11
 ANCHOR PASS sealed actuator key opens for the approved model
 ANCHOR PASS sealed key stays locked once a swapped model is loaded
@@ -69,10 +73,14 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
+ANCHOR-SELFTEST-END pass=24 fail=0
+HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
+HOST PASS AK is a restricted signing key that cannot leave the TPM
+HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
 HOST PASS QNX device is TRUSTED (quote over its boot image verifies)
 HOST PASS edited QNX event log is caught
 HOST PASS replayed QNX quote is rejected
-TOTAL: 23 passed, 0 failed
+TOTAL: 30 passed, 0 failed
 ```
 
 The same image rebuilt by an attacker with one extra file, checked against the release
@@ -113,7 +121,7 @@ bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
 #    non-commercial license works)
-bash tools/qnx-e2e.sh               # build, boot, 23 checks
+bash tools/qnx-e2e.sh               # build, boot, 30 checks
 TAMPER=1 bash tools/qnx-e2e.sh      # attacker-built image, must be NOT TRUSTED
 ```
 

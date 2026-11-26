@@ -43,7 +43,7 @@ edited log, or the path of the file that changed.
      libtcti-tis.so.1 (Anchor)     devtpm-tis /dev/tpm0 (Anchor)        ^
             \                        /                                  |
              core/tis_core.c (Anchor, portable C11)       EK, AK, EK cert, quote,
-                     | MMIO 0xFED40000                    event log (serial console
+                     | MMIO 0xFED40000                    event log (console;
              QEMU tpm-tis  <-->  swtpm (TPM 2.0)          here; network in a product)
 ```
 
