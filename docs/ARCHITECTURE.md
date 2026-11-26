@@ -156,9 +156,11 @@ The TIS core has no architecture-specific code. On QEMU's Arm `virt` board, the 
 `tpm-tis-device` sits at 0x0C000000 on the platform bus; the TCTI takes `base=0x0C000000` and
 `devtpm-tis` takes `-b 0x0C000000`. `tools/linux-probe/run-arm64.sh` runs the core there in CI,
 and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`. QNX 8.0 boots on
-that board with `ARCH=aarch64le tools/qnx-e2e.sh`: `tabrm` loads Anchor's TCTI and
-`anchor-measure` measures the boot image into PCR 9 through it. The rest of the self-test needs
-QNX's virtio disk driver package on the build host.
+that board with `ARCH=aarch64le tools/qnx-e2e.sh` and the whole self-test passes, under the
+security policy too. The base system's policy differs per board (its drivers use other
+interrupts and memory), so `image/secpol/qemu-base-aarch64le.secpol` was generated on the Arm
+board with `secpolgenerate`; `anchor.secpol` is the same, with the TPM window rewritten to the
+board's.
 
 ### host/
 
@@ -226,12 +228,12 @@ QNX's virtio disk driver package on the build host.
 | A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (43/43) | licensed host |
 | The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (42/42), `TAMPER=1` (41/41) | licensed host |
 | The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (46/46) | licensed host |
+| All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (42/42), `TAMPER=1` (41/41), `ROLLBACK=1` (42/42), `SECPOL=secure` (46/46) | licensed host |
 
 ## Known limitations
 
 - QEMU and swtpm only; no physical TPM tested.
-- The full QNX system test runs on x86_64. On Arm, QNX boots and measures through Anchor's TCTI;
-  the full self-test there waits on QNX's virtio disk driver package.
+- On Arm the image boots directly, without UEFI firmware, so there is no PCR 4 there.
 - QNX's UEFI boot image loads at a fixed address; the test image is built to load at 256 MB
   because OVMF uses the default 20 MB.
 - Locality 0; TPM command cancel not implemented.

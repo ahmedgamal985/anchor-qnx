@@ -20,7 +20,7 @@ that QNX's own `secpolgenerate` wrote.
 
 Everything runs on QNX 8.0 in QEMU with a software TPM (swtpm) behind QEMU's `tpm-tis` device,
 booted either directly or through UEFI firmware with TPM support (OVMF), so it can be built
-and tested without a TPM board. The same TIS core also drives the TPM on 64-bit Arm.
+and tested without a TPM board. The whole system also runs on 64-bit Arm.
 
 Built for the QNX Global Hackathon 2026, Low-level Software category.
 
@@ -54,7 +54,7 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **46/46** |
 | No rollback to an older signed release | [host/anchor_verify.py](host/anchor_verify.py), [image/anchor-selftest.sh](image/anchor-selftest.sh) | a monotonic counter in the TPM's NV memory records the newest release the device has run; the TPM signs it (`TPM2_NV_Certify`) with the attestation key and the verifier checks it and the counter's name. A genuine older release booted on a device that ran a newer one: NOT TRUSTED |
 | Verifier decision as a page | [host/anchor_report.py](host/anchor_report.py) | one self-contained HTML report per run (verdict, chain of trust, every file) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **43/43**, direct boot **42/42**; attacker-built image NOT TRUSTED in both (**42/42**, **41/41**); rollback to the older release NOT TRUSTED (**43/43**). Logs and reports: [docs/evidence/](docs/evidence/) |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **43/43**, direct boot **42/42**; attacker-built image NOT TRUSTED in both (**42/42**, **41/41**); rollback to the older release NOT TRUSTED (**43/43**). On 64-bit Arm (QEMU virt): release **42/42**, attacker image **41/41**, rollback **42/42**, secure mode **46/46**. Logs and reports: [docs/evidence/](docs/evidence/) |
 
 ## Results from the latest QNX 8.0 run (UEFI boot)
 
@@ -247,11 +247,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - Tested on QEMU with swtpm only. No physical TPM has been tried. QEMU's TPM devices follow the
   TCG spec closely, and the simulator covers behaviours real chips have that QEMU lacks.
-- The full QNX system test runs on x86_64. On QEMU's 64-bit Arm board, QNX 8.0 boots, `tabrm`
-  loads Anchor's TCTI and `anchor-measure` measures the boot image into PCR 9 through it (79
-  files, 0 failed); the rest of the self-test needs QNX's virtio disk driver package, which
-  was not installed on the build host. The TIS core is also tested on Arm in a Linux guest in CI
-  (12/12).
+- On 64-bit Arm the image boots directly (`-kernel`), not through UEFI firmware, so the Arm
+  runs have no PCR 4; the x86_64 runs cover the firmware-rooted path.
 - QNX's UEFI boot image has no relocations and loads at a fixed address; OVMF already uses the
   default (20 MB), so the test image is built to load at 256 MB.
 - Direct boot (`-kernel`) has no measuring firmware, so there PCR 9 is only as trustworthy as

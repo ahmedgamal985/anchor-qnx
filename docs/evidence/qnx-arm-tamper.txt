@@ -1,0 +1,70 @@
+BUILD devtpm-tis OK (29512 bytes)
+BUILD anchor-measure OK (29176 bytes)
+BUILD anchor-unhex OK (9656 bytes)
+BUILD anchor-fetch OK (14288 bytes)
+BUILD libtcti-tis.so.1 OK (22736 bytes)
+TAMPER: boot image rebuilt with /proc/boot/rogue-service added
+HOST PASS Anchor's security policy compiles with QNX's secpolcompile
+IMAGE built: 11047860 byte IFS
+allowlist: 82 files (1 kernel in ELF read-only mode)
+allowlist: the golden one from the release build
+predicted PCR 9 of the release image: 09c0251baa770ccc897bcc93a721ea16b5b5d273f52d4e7ffe639cfa903c1123
+BOOT took 50 s
+---> Anchor: starting tabrm with the TIS TCTI module
+---> Anchor: measuring the boot image into PCR 9
+anchor-measure: 82 file(s) measured into PCR 9, 0 failed
+ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
+ANCHOR PASS boot image was measured at early boot (event log present)
+ANCHOR PASS boot measurements also written as a TCG binary event log
+ANCHOR PASS QNX tpm2_getrandom works through tabrm
+ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
+ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
+ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
+ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
+ANCHOR PASS EK certificate read from the TPM's NV memory
+ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
+ANCHOR PASS signed quote over sha256:9 with the verifier's fresh nonce
+ANCHOR PASS release counter in the TPM is at least this image's release (2; counter 2)
+ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
+ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
+ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR PASS approved AI model measured into PCR 11
+ANCHOR PASS sealed actuator key opens for the approved model
+ANCHOR PASS sealed key stays locked once a swapped model is loaded
+ANCHOR PASS PCR 9 read before stopping tabrm
+ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
+ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
+ANCHOR PASS tabrm restarted on Anchor's TCTI as user 40, not root, and serves /dev/tpmrm0
+ANCHOR PASS boot-image PCR 9 unchanged across the restart
+ANCHOR PASS devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40
+ANCHOR PASS the same driver cannot map memory outside the TPM window (0x09000000)
+ANCHOR PASS the running driver cannot map physical memory (mem_phys flags --L-)
+ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
+ANCHOR PASS /dev/tpm0 opens for one user
+ANCHOR PASS /dev/tpm0 refuses a second user at the same time
+ANCHOR PASS tabrm back in charge after the standalone driver
+ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
+ANCHOR-SELFTEST-END pass=31 fail=0
+HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
+HOST PASS AK is a restricted signing key that cannot leave the TPM
+HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
+HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
+HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named
+  verifier: PASS  quote signed by the device's attestation key
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 3484b86cca5a17965ed5646c545b168b)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to deb9c0de3ce1b057...)
+  verifier: FAIL  measured files are exactly the release image's files  (82 files measured, 81 expected)
+  verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
+  verifier: CHANGED  /proc/boot/build/ifs.build
+  verifier: CHANGED  /proc/boot/build/options
+  verifier: CHANGED  /proc/boot/build/options.inc
+  verifier: CHANGED  /proc/boot/build.date
+  verifier: CHANGED  /proc/boot/qtd_public_key.pem
+  verifier: UNKNOWN  /proc/boot/rogue-service  ecaa4a3ff0bdbb42b45694e67a9f605df4d0e96d5cb1682aa245f4574e498c6b
+  verifier: NOT TRUSTED
+HOST PASS readable JSON log and TCG binary log give the same verdict
+HOST PASS edited QNX event log is caught
+HOST PASS replayed QNX quote is rejected
+HOST PASS the vehicle data key stays locked on the tampered image
+
+TOTAL: 41 passed, 0 failed
