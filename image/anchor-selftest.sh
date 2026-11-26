@@ -63,6 +63,36 @@ expect_fail "sealed key stays locked once a swapped model is loaded" \
   "tpm2_unseal -c seal2.ctx -p pcr:sha256:11"
 flush
 
+# Resilience: the evidence lives in the TPM, not in a process. Killing the
+# resource manager (or an attacker doing so) cannot reset or rewrite PCRs.
+pcr9() { tpm2_pcrread sha256:9 2>/dev/null | sed -n 's/.*9 *: *0x\([0-9A-Fa-f]*\).*/\1/p'; }
+kill_rm() { slay -f "$1" > /dev/null 2>&1 || kill $(pidin -F '%a %N' | awk -v n="$1" '$2 ~ n {print $1}') > /dev/null 2>&1; }
+P9_BEFORE=$(pcr9)
+check "PCR 9 read before stopping tabrm" "test -n \"$P9_BEFORE\""
+kill_rm tabrm
+sleep 1
+check "tabrm stopped: /dev/tpmrm0 is gone" "test ! -e /dev/tpmrm0"
+tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
+waitfor /dev/tpmrm0 10 > /dev/null 2>&1
+check "tabrm restarted on Anchor's TCTI and serves /dev/tpmrm0 again" "tpm2_getrandom --hex 8"
+P9_AFTER=$(pcr9)
+check "boot-image PCR 9 unchanged across the restart" "test -n \"$P9_AFTER\" -a \"$P9_AFTER\" = \"$P9_BEFORE\""
+
+# Second path: Anchor's standalone /dev/tpm0 driver (for systems without tabrm).
+kill_rm tabrm
+sleep 1
+check "devtpm-tis starts and serves /dev/tpm0" \
+  "/proc/boot/devtpm-tis && waitfor /dev/tpm0 5 && test -e /dev/tpm0"
+check "anchor-measure records through /dev/tpm0 (PCR 16)" \
+  "/proc/boot/anchor-measure -q -d /dev/tpm0 -p 16 -l $W/dev.jsonl /proc/boot/build.date"
+check "/dev/tpm0 opens for one user" "exec 3<>/dev/tpm0"
+expect_fail "/dev/tpm0 refuses a second user at the same time" "exec 3<>/dev/tpm0; exec 4<>/dev/tpm0"
+kill_rm devtpm-tis
+sleep 1
+tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1
+waitfor /dev/tpmrm0 10 > /dev/null 2>&1
+check "tabrm back in charge after the standalone driver" "tpm2_getrandom --hex 8"
+
 # Fail closed: no TPM path, no launch.
 /proc/boot/anchor-measure -q -L /proc/boot/no-such-tcti.so -x /proc/boot/ksh -c true > /dev/null 2>&1
 rc=$?

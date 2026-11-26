@@ -64,6 +64,12 @@ EOF
 for f in "$ROOT"/image/local/snippets/*; do
     sed -e "s|@ANCHOR_BUILD@|$BIN|g" -e "s|@ANCHOR_IMAGE@|$A|g" "$f" > "$IMG/local/snippets/$(basename "$f")"
 done
+if [ "${TAMPER:-0}" = 1 ]; then
+    # Attack scenario: someone rebuilds the boot image with an implant added.
+    printf '#!/bin/sh\n# stand-in for an implant slipped into the boot image\necho rogue\n' > "$A/rogue-service"
+    echo "[perms=0555] rogue-service=$A/rogue-service" >> "$IMG/local/snippets/ifs_files.custom"
+    say "TAMPER: boot image rebuilt with /proc/boot/rogue-service added"
+fi
 ( cd "$IMG" && mkqnximage --type=qemu --arch=x86_64 --graphics=no --ssh-ident=none \
       --hostname=anchor --noprompt --force --build ) > "$OUT/mkqnximage.log" 2>&1
 if [ ! -f "$IMG/output/ifs.bin" ]; then
@@ -76,6 +82,15 @@ fi
 rm -rf "$OUT/ifs" && mkdir -p "$OUT/ifs"
 ( cd "$OUT/ifs" && dumpifs -x "$IMG/output/ifs.bin" > "$OUT/dumpifs.log" 2>&1 )
 python3 "$ROOT/host/anchor_allowlist.py" "$OUT/ifs" "$OUT/allow.json" | tee -a "$SUM"
+GOLDEN=/tmp/anchor-golden-allow.json
+if [ "${TAMPER:-0}" = 1 ]; then
+    # The verifier knows only the release build's measurements, not the attacker's.
+    [ -f "$GOLDEN" ] || { say "STOP: run a normal build first (no golden allowlist yet)"; exit 1; }
+    cp "$GOLDEN" "$OUT/allow.json"
+    say "allowlist: the golden one from the release build"
+else
+    cp "$OUT/allow.json" "$GOLDEN"
+fi
 
 # ---- 3. boot with a TPM
 pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null
@@ -117,7 +132,17 @@ EOF
 
 # ---- 5. verify from the host
 V="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --msg $OUT/quote.msg --sig $OUT/quote.sig --pcr 9 --allow $OUT/allow.json"
-if $V --nonce "$NONCE" --log "$OUT/events.jsonl" > "$OUT/verify-good.txt" 2>&1; then
+if [ "${TAMPER:-0}" = 1 ]; then
+    $V --nonce "$NONCE" --log "$OUT/events.jsonl" > "$OUT/verify-tampered.txt" 2>&1
+    vrc=$?
+    if [ $vrc -eq 1 ] && grep -q "UNKNOWN  /proc/boot/rogue-service" "$OUT/verify-tampered.txt" \
+       && grep -q "PASS  event log matches the quoted PCR" "$OUT/verify-tampered.txt"; then
+        say "HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named"
+    else
+        say "HOST FAIL tampered image not caught (rc $vrc)"
+    fi
+    grep -E "^(PASS|FAIL|CHANGED|UNKNOWN|TRUSTED|NOT TRUSTED)" "$OUT/verify-tampered.txt" | sed 's/^/  verifier: /' | tee -a "$SUM"
+elif $V --nonce "$NONCE" --log "$OUT/events.jsonl" > "$OUT/verify-good.txt" 2>&1; then
     say "HOST PASS QNX device is TRUSTED (quote over its boot image verifies)"
 else
     say "HOST FAIL QNX device should be trusted"; cat "$OUT/verify-good.txt" | tee -a "$SUM"
