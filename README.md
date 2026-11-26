@@ -46,19 +46,20 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | TSS2 TCTI module for QNX's `tabrm` | [qnx/tcti-tis/tcti_tis.c](qnx/tcti-tis/tcti_tis.c) | `tabrm` serves `/dev/tpmrm0` through it; QNX's own `tpm2-tools` work unchanged |
 | Standalone `/dev/tpm0` resource manager | [qnx/devtpm-tis/devtpm_tis.c](qnx/devtpm-tis/devtpm_tis.c) | one user at a time, partial reads, `poll()`; `-U` drops to a user and locks every ability |
 | Measured boot rooted in firmware | [host/anchor_firmware.py](host/anchor_firmware.py), [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | OVMF measures the QNX image into PCR 4 before it runs; the host's prediction (Authenticode hash, checked against `osslsigncode`) matches the TPM exactly |
-| Every file of the boot image measured | [image/anchor-boot.sh](image/anchor-boot.sh), [apps/anchor-measure/](apps/anchor-measure/anchor_measure.c) | 103 files, hidden files and sub-directories included, into PCR 9 at early boot; the kernel by its ELF headers and read-only segments, because QNX patches its data at every boot |
+| Every file of the boot image measured | [image/anchor-boot.sh](image/anchor-boot.sh), [apps/anchor-measure/](apps/anchor-measure/anchor_measure.c) | 104 files, hidden files and sub-directories included, into PCR 9 at early boot; the kernel by its ELF headers and read-only segments, because QNX patches its data at every boot |
 | Standard TCG event log | `anchor-measure -b` | QNX's own `tpm2_eventlog` on the device and `tpm2_eventlog` on the host replay it to the signed PCR |
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py) | signature, fresh nonce, PCR selection, log replay, PCR 4, and the exact file set: names every CHANGED, UNKNOWN and MISSING file |
 | Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are rejected |
-| Secrets only the release image can use | [image/anchor-selftest.sh](image/anchor-selftest.sh) | data key sealed to the predicted PCR 4 + PCR 9 opens on the release image and stays locked on an attacker's; AI actuator key sealed to PCR 11 |
-| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **41/41** |
+| Secrets only the release image can use | [image/anchor-selftest.sh](image/anchor-selftest.sh) | data key sealed to the predicted PCR 4 + PCR 9 opens on the release image and stays locked on an attacker's; AI actuator key sealed to PCR 11, and only the model loader's process type may reach the TPM, so nothing else can fake PCR 11 |
+| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **46/46** |
+| No rollback to an older signed release | [host/anchor_verify.py](host/anchor_verify.py), [image/anchor-selftest.sh](image/anchor-selftest.sh) | a monotonic counter in the TPM's NV memory records the newest release the device has run; the TPM signs it (`TPM2_NV_Certify`) with the attestation key and the verifier checks it and the counter's name. A genuine older release booted on a device that ran a newer one: NOT TRUSTED |
 | Verifier decision as a page | [host/anchor_report.py](host/anchor_report.py) | one self-contained HTML report per run (verdict, chain of trust, every file) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **41/41**, direct boot **40/40**; attacker-built image NOT TRUSTED in both (**40/40**, **39/39**) |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **43/43**, direct boot **42/42**; attacker-built image NOT TRUSTED in both (**42/42**, **41/41**); rollback to the older release NOT TRUSTED (**43/43**). Logs and reports: [docs/evidence/](docs/evidence/) |
 
 ## Results from the latest QNX 8.0 run (UEFI boot)
 
 ```
-anchor-measure: 103 file(s) measured into PCR 9, 0 failed
+anchor-measure: 104 file(s) measured into PCR 9, 0 failed
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR PASS boot image was measured at early boot (event log present)
 ANCHOR PASS boot measurements also written as a TCG binary event log
@@ -70,6 +71,8 @@ ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
 ANCHOR PASS EK certificate read from the TPM's NV memory
 ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
 ANCHOR PASS signed quote over sha256:4,9 with the verifier's fresh nonce
+ANCHOR PASS release counter in the TPM is at least this image's release (2; counter 2)
+ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
 ANCHOR PASS approved AI model measured into PCR 11
@@ -88,6 +91,7 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
+ANCHOR-SELFTEST-END pass=31 fail=0
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
 HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
@@ -99,7 +103,8 @@ HOST PASS replayed QNX quote is rejected
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 9 before it booted
 HOST PASS the vehicle data key, sealed to the release boot state, opens
-TOTAL: 41 passed, 0 failed
+
+TOTAL: 43 passed, 0 failed
 ```
 
 The same image rebuilt by an attacker with one extra file, booted the same way and checked
@@ -108,9 +113,10 @@ against the release build's predictions and allowlist:
 ```
 PASS  quote signed by the device's attestation key
 PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to cd331bd902731060...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 cc784c9fb4959b99...)
-FAIL  measured files are exactly the release image's files  (104 files measured, 103 expected)
+PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to dd937a98c4e10c38...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4f316e7a18a5d8a2...)
+FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
+PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 CHANGED  /proc/boot/build/ifs.build
 CHANGED  /proc/boot/build/options
 CHANGED  /proc/boot/build/options.inc
@@ -125,13 +131,40 @@ whose own measuring code lies cannot pass. The verifier still names what changed
 and the image build files that show it was not built by the release pipeline. The vehicle data
 key stays locked on that image.
 
+### Rollback to an older genuine release
+
+An old release is signed and genuine, so its files and PCR values match an old allowlist. What
+it cannot change is the TPM: every release carries its number in `/proc/boot/anchor-release`
+(measured like every other file), and at boot the device raises a monotonic counter in the
+TPM's NV memory to that number. The counter can only go up. The TPM signs the counter's value
+with the attestation key over the verifier's nonce (`TPM2_NV_Certify`), and the verifier checks
+the signature, the counter's name (its index and attributes) and the value.
+`BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` boots release 1 on a TPM that already ran release 2:
+
+```
+PASS  firmware measured the release boot image before it ran (PCR 4)
+PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
+NOT TRUSTED
+```
+
 ### Under QNX's security policy
 
 `SECPOL=secure tools/qnx-e2e.sh` builds the image with `mkqnximage --secpol=secure` and a
 policy made of three parts: the base system as QNX's `secpolgenerate` recorded it,
 [image/secpol/anchor.secpol](image/secpol/anchor.secpol), and broad rights for the test
-console only. While running, `tabrm` has no ability except logging, and the driver's
-abilities read:
+console only. Only the model loader's process type (`anchor_model_loader_t`) may connect to
+`tabrm`; the kernel refuses every other type, so no other process can extend PCR 11 with the
+approved model's digest and then load a different model. The self-test shows both sides with
+two types that differ only in that one right:
+
+```
+ANCHOR PASS under the policy, the model loader's process type can use the TPM
+ANCHOR PASS control: the untrusted process type runs programs normally
+ANCHOR PASS under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)
+```
+
+While running, `tabrm` has no ability except logging, and the driver's abilities read:
 
 ```
 setuid     R-LI  R-(40)
@@ -150,7 +183,8 @@ An independent review of the code found real problems: the verifier trusted an i
 device-chosen file names could overwrite host files; the measuring code was not itself
 measured; the kernel digest skipped its headers; a launched program could be swapped after its
 measurement; `tabrm` ran as root at boot; two drivers could share one TPM; the platform
-hierarchy kept an empty password when no firmware started the TPM. Each is fixed and tested;
+hierarchy kept an empty password when no firmware started the TPM; any process with TPM access
+could fake the AI model's PCR 11; a genuine older release passed. Each is fixed and tested;
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) maps every attack to its defence and its test,
 and lists what is not covered.
 
@@ -213,8 +247,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - Tested on QEMU with swtpm only. No physical TPM has been tried. QEMU's TPM devices follow the
   TCG spec closely, and the simulator covers behaviours real chips have that QEMU lacks.
-- The full QNX system runs on x86_64. On Arm, the TIS core is tested in a Linux guest in CI and
-  Anchor's QNX programs build for `aarch64le`.
+- The full QNX system test runs on x86_64. On QEMU's 64-bit Arm board, QNX 8.0 boots, `tabrm`
+  loads Anchor's TCTI and `anchor-measure` measures the boot image into PCR 9 through it (79
+  files, 0 failed); the rest of the self-test needs QNX's virtio disk driver package, which
+  was not installed on the build host. The TIS core is also tested on Arm in a Linux guest in CI
+  (12/12).
 - QNX's UEFI boot image has no relocations and loads at a fixed address; OVMF already uses the
   default (20 MB), so the test image is built to load at 256 MB.
 - Direct boot (`-kernel`) has no measuring firmware, so there PCR 9 is only as trustworthy as

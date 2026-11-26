@@ -81,6 +81,10 @@ rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
 cp "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
 sed "s/base=0xFED40000/base=$TPM_BASE/" "$ROOT/image/anchor-tabrm.cfg" > "$A/anchor-tabrm.cfg"
 # Where this platform's TPM registers are, for the on-target self-test.
+# The release this image is (measured with the image, in /proc/boot). ROLLBACK=1
+# boots a genuine older release (1) on a device that has already run release 2.
+RELEASE=2; [ "${ROLLBACK:-0}" = 1 ] && RELEASE=1
+echo "$RELEASE" > "$A/anchor-release"
 cat > "$A/platform" <<EOF
 TPM_BASE=$TPM_BASE
 TPM_WINDOW=$((TPM_BASE))-$((TPM_BASE + 0x4FFF))
@@ -197,6 +201,24 @@ pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null
 # A TPM as it leaves the factory: EK certificate signed by the "manufacturer" CA.
 mapfile -t CA_CERTS < <(bash "$ROOT/tools/make-tpm-state.sh" "$OUT/tpm" "$OUT/ca")
 [ ${#CA_CERTS[@]} -eq 2 ] || { say "STOP: could not create the TPM state with an EK certificate"; exit 1; }
+if [ "${ROLLBACK:-0}" = 1 ]; then
+    # This TPM has been through release 2: its release counter says so.
+    T=swtpm:host=127.0.0.1,port=2341
+    swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --server type=tcp,port=2341 --ctrl type=tcp,port=2342 \
+        --flags not-need-init,startup-clear --daemon
+    sleep 0.5
+    TPM2TOOLS_TCTI=$T tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" \
+        0x01800A00 > /dev/null 2>&1
+    for _ in 1 2 3 4; do
+        c=$(TPM2TOOLS_TCTI=$T tpm2_nvread -C o -s 8 0x01800A00 2>/dev/null | od -An -v -tu1 | awk '{for (i = 1; i <= NF; i++) v = v * 256 + $i} END {print v + 0}')
+        [ "$c" -ge 2 ] && break
+        TPM2TOOLS_TCTI=$T tpm2_nvincrement -C o 0x01800A00 > /dev/null 2>&1
+    done
+    TPM2TOOLS_TCTI=$T tpm2_shutdown > /dev/null 2>&1
+    swtpm_ioctl --tcp 127.0.0.1:2342 -s > /dev/null 2>&1
+    sleep 0.5
+    say "ROLLBACK: this TPM's release counter is ${c:-?} (the device ran release 2); it now boots genuine release 1"
+fi
 swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --ctrl type=unixio,path="$OUT/tpm/sock" \
     --terminate --daemon --log file="$OUT/swtpm.log"
 for _ in $(seq 50); do [ -S "$OUT/tpm/sock" ] && break; sleep 0.1; done
@@ -293,6 +315,8 @@ fi
 #     The device's TCG binary event log is the evidence; tpm2_eventlog, an
 #     independent parser, must replay it to the PCR 9 value the TPM signed.
 V="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --msg $D/quote.msg --sig $D/quote.sig --pcr 9 --allow $OUT/allow.json"
+# The release the verifier expects is the one whose allowlist it holds.
+V="$V --release $RELEASE --nv-msg $D/nv.msg --nv-sig $D/nv.sig"
 # With UEFI boot the quote covers PCR 4 (the firmware's) and PCR 9.
 P4=""
 if [ "$BOOT" = uefi ]; then
@@ -339,6 +363,18 @@ if [ "${TAMPER:-0}" = 1 ]; then
             || say "HOST FAIL PCR 4 did not expose the rebuilt image"
     fi
     grep -E "^(PASS|FAIL|CHANGED|UNKNOWN|TRUSTED|NOT TRUSTED)" "$OUT/verify-tampered.txt" | sed 's/^/  verifier: /' | tee -a "$SUM"
+elif [ "${ROLLBACK:-0}" = 1 ]; then
+    # A genuine older release: every file matches its allowlist, but the TPM's
+    # counter shows the device already ran release 2.
+    $V --nonce "$NONCE" --log "$D/events.bin" > "$OUT/verify-rollback.txt" 2>&1
+    vrc=$?
+    if [ $vrc -eq 1 ] && grep -q "ROLLBACK: this device has run release 2, now boots release 1" "$OUT/verify-rollback.txt" \
+       && grep -q "PASS  measured files are exactly the release image's files" "$OUT/verify-rollback.txt"; then
+        say "HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)"
+    else
+        say "HOST FAIL rollback not caught (rc $vrc)"
+    fi
+    grep -E "^(PASS|FAIL|NOT TRUSTED|TRUSTED)" "$OUT/verify-rollback.txt" | sed 's/^/  verifier: /' | tee -a "$SUM"
 elif $V --nonce "$NONCE" --log "$D/events.bin" > "$OUT/verify-good.txt" 2>&1; then
     say "HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)"
 else

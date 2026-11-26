@@ -31,7 +31,7 @@ either fixed below (with a test) or listed under "Not covered".
 ## Trust boundaries
 
 - **Not trusted: everything the device sends.** Quote, event logs, EK and AK public areas and
-  the EK certificate. `fuzz/fuzz_host.py` feeds the verifier's parsers 150,000 malformed inputs
+  the EK certificate. `fuzz/fuzz_host.py` feeds the verifier's parsers 180,000 malformed inputs
   per CI run; they must reject each one as bad input and nothing else. The device's files are
   accepted only under a fixed list of names, into a directory that holds nothing else
   (`host/anchor_artifacts.py`), so a device cannot overwrite the allowlist, the host's secrets
@@ -55,6 +55,8 @@ either fixed below (with a test) or listed under "Not covered".
 | Plant files on the verifier host | Device files: fixed names only, own directory | artifact names outside the list are refused |
 | Read the vehicle data key on a modified image | Sealed to the release image's predicted PCR 9 (and PCR 4 with UEFI boot); the TPM releases it only for those values, even to root | opens on the release image, stays locked on the rebuilt one; a setup error is reported as ERROR, never as "locked" |
 | Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11 | key stays locked after a model swap (the refusal must be the TPM's policy check) |
+| Extend PCR 11 with the approved model's digest, then load another model | Under the QNX security policy only the model loader's type (`anchor_model_loader_t`) may connect to `tabrm`; the kernel refuses every other type | secure-mode run: the loader's type reaches the TPM; a type with the same rights minus that one is refused, and runs other programs normally |
+| Boot a genuine older release with known flaws | A monotonic NV counter in the TPM holds the newest release the device ran; the TPM certifies it with the AK over the verifier's nonce; the verifier checks signature, counter name and value | `ROLLBACK=1` run: release 1 on a TPM that ran release 2 is NOT TRUSTED; host suite: an edited counter value, an old certification and a different NV counter are each rejected |
 | Swap a program between its measurement and its launch | `anchor-measure -x` opens the file once, hashes it through that descriptor and executes that descriptor (`fexecve`); without `fexecve` it refuses if the path changed | measured launch |
 | Change the kernel's initialised data or add a segment | The kernel digest covers the ELF header, every program header and every read-only segment, each framed by offset and size | allowlist and device compute the same digest |
 | Kill the TPM resource manager to reset the evidence | PCRs live in the TPM, not in a process | PCR 9 unchanged across a `tabrm` restart |
@@ -78,15 +80,15 @@ either fixed below (with a test) or listed under "Not covered".
 - **Runtime compromise after the measurement.** Files are measured when the boot starts or when
   `anchor-measure -x` launches them. Memory corruption later is not visible in PCR 9. Root can
   extend PCR 9 further but cannot remove earlier measurements; an extra event is reported.
-- **Who may extend PCR 11.** The model key holds only if the trusted loader is the only process
-  that extends PCR 11. A process with TPM access could extend the approved model's digest itself
-  and then load another model. A product restricts TPM access to the loader (the QNX security
-  policy can) or uses an NV index or PolicyAuthorize instead of a bare PCR.
+- **PCR 11 without the security policy.** The model key relies on the loader being the only
+  process that can reach the TPM. That is enforced by the QNX security policy
+  ([image/secpol/anchor.secpol](../image/secpol/anchor.secpol)); an image built without a
+  policy (`--secpol=none`) does not have it. Production images use the policy.
 - **Provisioning of sealed keys.** The self-test creates the sealed data key on the device; a
   product creates it once, at the factory, and stores the sealed blob.
-- **Rollback to an older signed release.** If the verifier accepts an old allowlist, an old image
-  passes. The verifier must keep only the current release; TPM NV monotonic counters would
-  enforce this on the device and are not implemented.
+- **Rollback before the first attestation.** The counter records releases the device has
+  booted. A device that never booted the newer release has nothing to compare with; the
+  verifier's own minimum release (`--release`) covers that case.
 - **Relay attacks.** A compromised device could forward the verifier's challenge to another
   genuine TPM. Binding the EK certificate to the vehicle's identity (VIN) at the factory closes
   this; it is outside this project.

@@ -14,7 +14,10 @@ Checks, in order (any failure means "not trusted"):
   4. with --fw-pcr4, the firmware's PCR 4 (its measurement of the boot
      image, taken before the image ran) equals the release reference,
   5. the measured files are exactly the release image's files: each on the
-     allowlist with the same hash, none missing, none twice, none unknown.
+     allowlist with the same hash, none missing, none twice, none unknown,
+  6. with --release, the TPM's monotonic release counter (TPM2_NV_Certify,
+     signed by the AK over our nonce) equals the booted release: a higher
+     counter means the device ran a newer release before (rollback).
 
 Inputs come from tpm2-tools on the device:
   tpm2_createak ... -f pem -u ak.pem         (AK public key, PEM)
@@ -84,6 +87,56 @@ def parse_quote(msg: bytes) -> dict:
         sel.append((alg, pcrs))
     q["selection"], q["pcr_digest"] = sel, r.tpm2b()
     return q
+
+
+TPM_ST_ATTEST_NV = 0x8014
+# Anchor's release counter: an NV index of type counter (it can only go up; a
+# counter defined later starts at the highest value any counter ever had).
+NV_COUNTER_INDEX = 0x01800A00
+NV_COUNTER_ATTRS = (0x2 | 0x4 | 0x10 | 0x20000 | 0x40000 | 0x2000000 | 0x20000000)
+#                  ownerwrite authwrite nt=counter ownerread authread no_da written
+
+
+def nv_counter_name(index: int = NV_COUNTER_INDEX, attrs: int = NV_COUNTER_ATTRS) -> bytes:
+    """TPM name of the counter: nameAlg || SHA-256(TPMS_NV_PUBLIC). Only an NV
+    index with exactly these attributes (a written counter) has this name."""
+    pub = struct.pack(">IHIHH", index, TPM_ALG_SHA256, attrs, 0, 8)
+    return struct.pack(">H", TPM_ALG_SHA256) + hashlib.sha256(pub).digest()
+
+
+def parse_nv_certify(msg: bytes) -> dict:
+    """TPMS_ATTEST of type NV (TPM2_NV_Certify): the signed contents of an NV index."""
+    r = Reader(msg)
+    magic, typ = r.u32(), r.u16()
+    if magic != TPM_GENERATED_VALUE:
+        raise ValueError("not a TPM-generated structure (magic %#x)" % magic)
+    if typ != TPM_ST_ATTEST_NV:
+        raise ValueError("not an NV certification (type %#x)" % typ)
+    a = {"signer": r.tpm2b().hex(), "nonce": r.tpm2b()}
+    r.u64(); r.u32(); r.u32(); r.u8(); r.u64()          # clock info, firmware version
+    a["name"], a["offset"], a["contents"] = r.tpm2b(), r.u16(), r.tpm2b()
+    return a
+
+
+def check_release_counter(ak_pem: bytes, msg: bytes, sig: bytes, nonce: bytes, release: int) -> tuple:
+    """Returns (ok, detail). The device's TPM signed its release counter with
+    the AK over our nonce; the counter must equal the release it booted. A
+    higher counter means the device has run a newer release before: rollback."""
+    try:
+        verify_signature(ak_pem, msg, sig)
+    except (InvalidSignature, ValueError) as e:
+        return False, "counter not signed by the device's attestation key (%s)" % (e or "bad signature")
+    a = parse_nv_certify(msg)
+    if a["nonce"] != nonce:
+        return False, "counter certification is not fresh"
+    if a["name"] != nv_counter_name() or a["offset"] != 0 or len(a["contents"]) != 8:
+        return False, "certified NV index is not Anchor's release counter"
+    counter = int.from_bytes(a["contents"], "big")
+    if counter > release:
+        return False, "ROLLBACK: this device has run release %d, now boots release %d" % (counter, release)
+    if counter < release:
+        return False, "release counter %d was not advanced to release %d" % (counter, release)
+    return True, "counter %d = release %d" % (counter, release)
 
 
 def verify_signature(ak_pem: bytes, msg: bytes, sig: bytes) -> None:
@@ -255,7 +308,15 @@ def check(args) -> dict:
     ok = bool(measured) and not report["changed"] and not report["unknown"] and not report["missing"]
     detail = "%d files measured, %d expected" % (len(measured), len(allow))
     step("measured files are exactly the release image's files", ok, detail)
-    report["trusted"] = ok and fw_ok
+    rb_ok = True
+    if args.release is not None:
+        if not (args.nv_msg and args.nv_sig):
+            raise ValueError("--release needs --nv-msg and --nv-sig")
+        rb_ok, why = check_release_counter(open(args.ak, "rb").read(), open(args.nv_msg, "rb").read(),
+                                           open(args.nv_sig, "rb").read(), bytes.fromhex(args.nonce),
+                                           args.release)
+        step("no rollback: the TPM's release counter matches the booted release", rb_ok, why)
+    report["trusted"] = ok and fw_ok and rb_ok
     return report
 
 
@@ -266,6 +327,9 @@ def main() -> int:
     p.add_argument("--pcr", type=int, default=10)
     p.add_argument("--fw-pcr4", help="the device's PCR 4 value (32 bytes) to check with the quote")
     p.add_argument("--fw-ref", help="reference PCR 4 of the release image (32 bytes)")
+    p.add_argument("--release", type=int, help="release number the device must be booting")
+    p.add_argument("--nv-msg", help="TPM2_NV_Certify attestation of the release counter")
+    p.add_argument("--nv-sig", help="its signature by the AK")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
     args = p.parse_args()
     try:

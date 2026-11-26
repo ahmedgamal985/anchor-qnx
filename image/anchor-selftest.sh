@@ -91,6 +91,29 @@ if [ "${FW_PCR4:-0}" = 1 ]; then
     tpm2_pcrread -o pcr4.bin sha256:4 > /dev/null 2>&1
     dump pcr4.bin pcr4.bin
 fi
+
+# Rollback protection. The image says which release it is (/proc/boot/
+# anchor-release, measured with the rest of the image). Installing a release
+# advances the TPM's monotonic release counter to it; a counter only goes up.
+# The TPM then signs the counter for the verifier with the AK over its nonce.
+NVI=0x01800A00
+RELEASE=$(sed -n 1p /proc/boot/anchor-release 2>/dev/null)
+counter() { v=0; for b in $(tpm2_nvread -C o -s 8 $NVI 2>/dev/null | od -An -v -tu1); do v=$((v * 256 + b)); done; echo $v; }
+tpm2_nvreadpublic $NVI > /dev/null 2>&1 ||
+    tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" $NVI > /dev/null 2>&1
+n=0
+while [ -n "$RELEASE" ] && [ "$(counter)" -lt "$RELEASE" ] && [ $n -lt 64 ]; do
+    tpm2_nvincrement -C o $NVI > /dev/null 2>&1; n=$((n + 1))
+done
+flush
+check "release counter in the TPM is at least this image's release ($RELEASE; counter $(counter))" \
+  "test -n \"$RELEASE\" && test $(counter) -ge \"$RELEASE\""
+check "TPM signs its release counter for the verifier (NV_Certify with the AK)" \
+  "tpm2_nvcertify -C ak.ctx -g sha256 -o nv.sig --attestation nv.msg -q $NONCE --size 8 --offset 0 $NVI"
+flush
+dump nv.msg nv.msg
+dump nv.sig nv.sig
+
 activate() {   # $1 = credential blob from the verifier; writes answer.bin
     rm -f answer.bin
     tpm2_startauthsession --policy-session -S s.ctx &&
@@ -195,6 +218,15 @@ check "tabrm restarted on Anchor's TCTI as user 40, not root, and serves /dev/tp
 if [ -e /proc/boot/secpol.bin ]; then   # secure mode: the policy is in force
     check "under QNX's security policy, tabrm runs as type tabrm_t__run" \
       "pidin -f an_ | grep tabrm | grep -q tabrm_t__run"
+    # Only the model loader's type may reach the TPM, so no other process can
+    # extend PCR 11 to fake an approved model. The untrusted type has the same
+    # rights otherwise: it runs programs (control), but cannot reach tabrm.
+    check "under the policy, the model loader's process type can use the TPM" \
+      "on -T anchor_model_loader_t /system/bin/tpm2_getrandom --hex 8"
+    check "control: the untrusted process type runs programs normally" \
+      "on -T anchor_untrusted_t /system/bin/tpm2_getrandom --version"
+    expect_fail "under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)" \
+      "on -T anchor_untrusted_t /system/bin/tpm2_getrandom --hex 8"
 fi
 if [ ! -e /dev/tpmrm0 ]; then   # keep the rest of the test going
     tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1; waitfor /dev/tpmrm0 10 > /dev/null 2>&1

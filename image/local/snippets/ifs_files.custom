@@ -15,3 +15,4 @@ usr/lib/libtss2-tctildr.so.1
 [perms=0555] devtpm-tis=@ANCHOR_BUILD@/devtpm-tis
 [perms=0444] anchor-tabrm.cfg=@ANCHOR_IMAGE@/anchor-tabrm.cfg
 [perms=0555] anchor-boot.sh=@ANCHOR_IMAGE@/anchor-boot.sh
+[perms=0444] anchor-release=@ANCHOR_IMAGE@/anchor-release

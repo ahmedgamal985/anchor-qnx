@@ -2,7 +2,8 @@
 """Anchor fuzz test for the host-side parsers: everything the verifier reads
 comes from the device, so a compromised device controls every byte of it.
 
-Targets: the TCG binary event log parser, the TPMS_ATTEST (quote) parser, the
+Targets: the TCG binary event log parser, the TPMS_ATTEST (quote and NV
+certification) parsers, the
 quote signature check, the TPM2B_PUBLIC parser (AK/EK) and the event-log
 loader. Inputs are valid seeds mutated with bit flips, byte edits, insertions,
 deletions, truncations, length-field rewrites and splices, plus pure noise.
@@ -50,6 +51,13 @@ def tcg_log(n_events: int, rng: random.Random) -> bytes:
         out += struct.pack("<H", 0x000B) + rng.randbytes(32)
         out += struct.pack("<I", len(path)) + path
     return out
+
+
+def nv_certify_msg(rng: random.Random) -> bytes:
+    return (struct.pack(">IH", 0xFF544347, 0x8014) + struct.pack(">H", 34) + rng.randbytes(34)
+            + struct.pack(">H", 16) + rng.randbytes(16) + struct.pack(">QIIB", 1, 2, 3, 1)
+            + struct.pack(">Q", 4) + struct.pack(">H", 34) + anchor_verify.nv_counter_name()
+            + struct.pack(">H", 0) + struct.pack(">H", 8) + struct.pack(">Q", 2))
 
 
 def quote_msg(rng: random.Random) -> bytes:
@@ -116,6 +124,12 @@ def t_tcg(data):
     anchor_verify.replay(anchor_verify.parse_tcg_log(data), 9)
 
 
+def t_nv(data):
+    anchor_verify.parse_nv_certify(data)
+    n = len(data) // 3
+    anchor_verify.check_release_counter(AK_PEM, data, data[n:], data[:16], 2)
+
+
 def t_quote(data):
     anchor_verify.parse_quote(data)
 
@@ -165,6 +179,7 @@ def main() -> int:
         "quote": (t_quote, [q]),
         "quote-signature": (t_sig, [len(q).to_bytes(2, "big") + q + signature(q)]),
         "tpm2b-public": (t_public, [tpm2b_public_ecc(AK), tpm2b_public_rsa(rng)]),
+        "nv-certify": (t_nv, [nv_certify_msg(rng)]),
         "event-log-file": (t_load, [tcg_log(3, rng), json_log]),
     }
     allowed = (ValueError, InvalidSignature)   # includes UnicodeDecodeError, JSONDecodeError

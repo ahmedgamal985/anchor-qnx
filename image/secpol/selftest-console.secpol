@@ -3,8 +3,14 @@
 # QNX's tpm2-tools against them and fetches the verifier's challenge over the
 # network, so the console (and programs the IFS start script runs before the
 # console exists) may do anything. Production images leave this file out.
+#
+# It also declares anchor_untrusted_t: a process type with exactly the same
+# rights as the model loader's type except a connection to tabrm, so the
+# self-test can show that the policy alone keeps it away from the TPM.
 
-allow { console_t default } self:ability {
+type anchor_untrusted_t;
+
+allow { console_t default anchor_model_loader_t anchor_untrusted_t } self:ability {
     able_create able_priv chroot clockset confset connection cpumode
     default_timer_tolerance event fork getid high_resolution_timer interrupt io
     map_fixed mem_add mem_lock mem_peer mem_phys mem_special mountifs msg_queue
@@ -12,13 +18,16 @@ allow { console_t default } self:ability {
     reboot rlimit rlimit_peer rsrcdbmgr schedule session setgid setuid
     sigev_thread signal spawn spawn_setgid spawn_setuid srandom swap trace umask
     wait xprocess_debug xprocess_mem_read xprocess_query
-    settypeid:tabrm_t,devtpm_t
-    channel_connect:console_t,default,devb_t,devb_t__run,devc_pty_t,devc_pty_t__run,devc_t,devc_t__run,dhcpcd_t,dumper_t,dumper_t__run,fsevmgr_t,fsevmgr_t__run,io_sock_t,io_sock_t__run,mqueue_t,mqueue_t__run,pci_server_t,pipe_t,pipe_t__run,qconn_t,random_t,random_t__run,slogger_t,slogger_t__run,sshd_t,tabrm_t,tabrm_t__run,devtpm_t
+    channel_connect:console_t,default,devb_t,devb_t__run,devc_pty_t,devc_pty_t__run,devc_t,devc_t__run,dhcpcd_t,dumper_t,dumper_t__run,fsevmgr_t,fsevmgr_t__run,io_sock_t,io_sock_t__run,mqueue_t,mqueue_t__run,pci_server_t,pipe_t,pipe_t__run,qconn_t,random_t,random_t__run,slogger_t,slogger_t__run,sshd_t,devtpm_t
 };
-allow { console_t default } { console_t default devb_t devb_t__run devc_pty_t devc_pty_t__run
-        devc_t devc_t__run dhcpcd_t dumper_t dumper_t__run fsevmgr_t fsevmgr_t__run
-        io_sock_t io_sock_t__run mqueue_t mqueue_t__run pci_server_t pipe_t pipe_t__run
-        qconn_t random_t random_t__run slogger_t slogger_t__run sshd_t
-        tabrm_t tabrm_t__run devtpm_t } : channel connect;
+allow { console_t default } self:ability {
+    settypeid:tabrm_t,devtpm_t,anchor_model_loader_t,anchor_untrusted_t
+    channel_connect:tabrm_t,tabrm_t__run
+};
+allow { console_t default anchor_model_loader_t anchor_untrusted_t } { console_t default devb_t devb_t__run
+        devc_pty_t devc_pty_t__run devc_t devc_t__run dhcpcd_t dumper_t dumper_t__run fsevmgr_t
+        fsevmgr_t__run io_sock_t io_sock_t__run mqueue_t mqueue_t__run pci_server_t pipe_t pipe_t__run
+        qconn_t random_t random_t__run slogger_t slogger_t__run sshd_t devtpm_t } : channel connect;
+allow { console_t default } { tabrm_t tabrm_t__run } : channel connect;
 allow_attach console_t /...;
 allow_attach default /...;

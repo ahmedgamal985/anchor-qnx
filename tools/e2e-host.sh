@@ -19,6 +19,9 @@
 #      TPM holds, and catches an edit to that binary log.
 #  10. renders the decision as an HTML attestation report page, for a trusted
 #      and for a tampered device.
+#  11. rejects incomplete evidence (a skipped file, nothing measured).
+#  12. catches a rollback to an older genuine release with the TPM's monotonic
+#      release counter (TPM2_NV_Certify).
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -126,6 +129,47 @@ report() {      # $1 = nonce, $2 = output page
 }
 report "$N1" "$W/report-trusted.html" && grep -q '"verdict ok">TRUSTED' "$W/report-trusted.html" \
     && ok "attestation report page shows the trusted device as TRUSTED" || bad "trusted report page"
+
+# 12. Rollback: the TPM's monotonic release counter (an NV counter index) is
+#     advanced to each release when it is installed; the verifier asks the TPM
+#     to sign it (TPM2_NV_Certify) with the AK over its nonce. A device that has
+#     run release 2 and now boots release 1 is caught, even though release 1
+#     is a genuine, signed release.
+NVI=0x01800A00
+counter() { tpm2_nvread -C o -s 8 $NVI 2>/dev/null | python3 -c 'import sys; print(int.from_bytes(sys.stdin.buffer.read() or b"\0", "big"))'; }
+quiet tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" $NVI
+while [ "$(counter)" -lt 2 ]; do quiet tpm2_nvincrement -C o $NVI || break; done
+quiet tpm2_nvcertify -C "$W/ak.ctx" -g sha256 -o "$W/nv.sig" --attestation "$W/nv.msg" -q "$N1" \
+    --size 8 --offset 0 $NVI; flush
+out=$(verify "$N1" --release "$(counter)" --nv-msg "$W/nv.msg" --nv-sig "$W/nv.sig")
+[ $? -eq 0 ] && echo "$out" | grep -q "PASS  no rollback" \
+    && ok "release counter signed by the TPM matches the booted release" || { bad "release counter"; echo "$out"; }
+out=$(verify "$N1" --release 1 --nv-msg "$W/nv.msg" --nv-sig "$W/nv.sig")
+[ $? -eq 1 ] && echo "$out" | grep -q "ROLLBACK: this device has run release 2, now boots release 1" \
+    && ok "rollback to an older genuine release is caught (TPM counter says release 2 ran)" \
+    || { bad "rollback"; echo "$out"; }
+python3 - "$W/nv.msg" "$W/nv-edited.msg" <<'PY'
+import sys
+d = bytearray(open(sys.argv[1], "rb").read()); d[-1] ^= 0x03   # counter's low byte
+open(sys.argv[2], "wb").write(d)
+PY
+out=$(verify "$N1" --release 1 --nv-msg "$W/nv-edited.msg" --nv-sig "$W/nv.sig")
+echo "$out" | grep -q "counter not signed by the device's attestation key" \
+    && ok "an edited counter value is rejected" || { bad "edited counter"; echo "$out"; }
+# A fresh quote, but the counter certification from the earlier challenge.
+NR=$(head -c 16 /dev/urandom | xxd -p); quote "$NR"
+out=$(verify "$NR" --release 2 --nv-msg "$W/nv.msg" --nv-sig "$W/nv.sig")
+echo "$out" | grep -q "counter certification is not fresh" \
+    && ok "an old counter certification is rejected (nonce)" || { bad "stale counter"; echo "$out"; }
+quote "$N1"
+# Another counter the attacker controls, raised to the right value, signed by the same AK.
+quiet tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" 0x01800A01
+quiet tpm2_nvincrement -C o 0x01800A01
+quiet tpm2_nvcertify -C "$W/ak.ctx" -g sha256 -o "$W/nv-other.sig" --attestation "$W/nv-other.msg" -q "$N1" \
+    --size 8 --offset 0 0x01800A01; flush
+out=$(verify "$N1" --release 1 --nv-msg "$W/nv-other.msg" --nv-sig "$W/nv-other.sig")
+echo "$out" | grep -q "certified NV index is not Anchor's release counter" \
+    && ok "a different NV counter is rejected (index name)" || { bad "other counter"; echo "$out"; }
 
 # 4. Replay: same quote, verifier's new nonce.
 N2=$(head -c 16 /dev/urandom | xxd -p)

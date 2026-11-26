@@ -44,6 +44,16 @@ allow tabrm_t__run self:ability {
     channel_connect:slogger_t
 };
 
+# --- Who may use the TPM. A process that can reach the TPM could extend PCR 11
+# with the approved model's digest itself and then load another model. Only
+# the model loader's type may connect to tabrm; every other type is refused by
+# the kernel. (A product lists here each type that needs the TPM.)
+type anchor_model_loader_t;
+allow anchor_model_loader_t { tabrm_t tabrm_t__run } : channel connect;
+allow anchor_model_loader_t self:ability {
+    channel_connect:tabrm_t,tabrm_t__run
+};
+
 # --- devtpm-tis (Anchor's standalone /dev/tpm0 driver)
 # devtpm-tis -U 40:40 then denies and locks every remaining ability itself.
 allow_attach devtpm_t {

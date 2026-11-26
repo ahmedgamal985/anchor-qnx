@@ -155,7 +155,10 @@ entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TC
 The TIS core has no architecture-specific code. On QEMU's Arm `virt` board, the sysbus
 `tpm-tis-device` sits at 0x0C000000 on the platform bus; the TCTI takes `base=0x0C000000` and
 `devtpm-tis` takes `-b 0x0C000000`. `tools/linux-probe/run-arm64.sh` runs the core there in CI,
-and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`.
+and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`. QNX 8.0 boots on
+that board with `ARCH=aarch64le tools/qnx-e2e.sh`: `tabrm` loads Anchor's TCTI and
+`anchor-measure` measures the boot image into PCR 9 through it. The rest of the self-test needs
+QNX's virtio disk driver package on the build host.
 
 ### host/
 
@@ -184,7 +187,19 @@ and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`.
   PCR 9 with UEFI boot). It opens on the release image; on any other the TPM refuses it, even to
   root. A setup failure is reported as an error, never as "locked".
 - The AI model's actuator key is sealed to the approved model's PCR 11 value; the model is
-  measured into PCR 11 when it is loaded. See THREAT-MODEL.md for who may extend PCR 11.
+  measured into PCR 11 when it is loaded. Under the QNX security policy only the loader's
+  process type (`anchor_model_loader_t`) may connect to `tabrm`, so no other process can extend
+  PCR 11 with the approved digest and then load a different model.
+
+### Rollback protection
+
+- Each release carries its number in `/proc/boot/anchor-release`, measured with the image.
+- NV index 0x01800A00 is a TPM counter (`nt=counter`, owner and auth read/write, `no_da`). At
+  boot the device raises it to its release number; a counter can never go down.
+- For attestation the TPM signs the counter with the AK over the verifier's nonce
+  (`TPM2_NV_Certify`). The verifier checks the signature, the nonce, the index's name
+  (0x000B || SHA-256 of its public area, so a different or re-defined index fails) and the value:
+  a counter above the booted release is a rollback.
 
 ### Hardening
 
@@ -200,21 +215,23 @@ and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`.
 |---|---|---|
 | TIS protocol is correct, including chip faults and bad arguments | `core/tests/test_tis.c` (20 tests, 187 checks, ASan + UBSan; 96.7% lines, 97.7% branches) | CI |
 | The tests would catch bugs | `tools/mutation_check.py` (10 of 10 caught) | CI |
-| A hostile chip or crafted evidence cannot break the code | `fuzz/` (libFuzzer on the TIS core and command parsers; 150,000 inputs on the verifier's parsers) | CI |
+| A hostile chip or crafted evidence cannot break the code | `fuzz/` (libFuzzer on the TIS core and command parsers; 180,000 inputs on the verifier's parsers) | CI |
 | No analyzer warnings | `gcc -fanalyzer`, cppcheck, shellcheck, pyflakes | CI |
 | The firmware PCR 4 prediction is computed correctly | `tools/check-authenticode.sh` (against `osslsigncode`) | CI |
 | The core drives a real TPM 2.0 device model on x86 | `tools/linux-probe/run.sh` (11/11) | CI |
 | The same core on 64-bit Arm, and the platform lock-down | `tools/linux-probe/run-arm64.sh` (12/12) | CI |
-| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, report | `tools/e2e-host.sh` (19/19) | CI |
-| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (41/41) | licensed host |
-| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (40/40) | licensed host |
-| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (40/40), `TAMPER=1` (39/39) | licensed host |
-| The whole system under a QNX security policy in secure mode | `SECPOL=secure tools/qnx-e2e.sh` (41/41) | licensed host |
+| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, report | `tools/e2e-host.sh` (24/24) | CI |
+| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (43/43) | licensed host |
+| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (42/42) | licensed host |
+| A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (43/43) | licensed host |
+| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (42/42), `TAMPER=1` (41/41) | licensed host |
+| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (46/46) | licensed host |
 
 ## Known limitations
 
 - QEMU and swtpm only; no physical TPM tested.
-- The full QNX system runs on x86_64; on Arm the TIS core is tested in a Linux guest.
+- The full QNX system test runs on x86_64. On Arm, QNX boots and measures through Anchor's TCTI;
+  the full self-test there waits on QNX's virtio disk driver package.
 - QNX's UEFI boot image loads at a fixed address; the test image is built to load at 256 MB
   because OVMF uses the default 20 MB.
 - Locality 0; TPM command cancel not implemented.

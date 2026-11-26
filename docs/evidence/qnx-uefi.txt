@@ -1,0 +1,61 @@
+BUILD devtpm-tis OK (28888 bytes)
+BUILD anchor-measure OK (28576 bytes)
+BUILD anchor-unhex OK (9408 bytes)
+BUILD anchor-fetch OK (14032 bytes)
+BUILD libtcti-tis.so.1 OK (22872 bytes)
+HOST PASS Anchor's security policy compiles with QNX's secpolcompile
+IMAGE built: 12079616 byte IFS
+allowlist: 104 files (1 kernel in ELF read-only mode)
+predicted PCR 9 of the release image: d91415b50be7cd4733186c0fc46f064df765cbe648c3f03c0e26988e1458cec4
+EFI boot image: output/ifs.bin (12079616 bytes, loads at 0x10000000)
+predicted PCR 4 of the release image: 7fb1ddaea9d9a6a8b685617a6cffa9b32690b3510968a4e5aba7e8414723ce94
+ESP: BOOTX64  EFI  12079616 2026-11-26  15:25 
+BOOT took 57 s
+---> Anchor: starting tabrm with the TIS TCTI module
+---> Anchor: measuring the boot image into PCR 9
+anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
+ANCHOR PASS boot image was measured at early boot (event log present)
+ANCHOR PASS boot measurements also written as a TCG binary event log
+ANCHOR PASS QNX tpm2_getrandom works through tabrm
+ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
+ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
+ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
+ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
+ANCHOR PASS EK certificate read from the TPM's NV memory
+ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
+ANCHOR PASS signed quote over sha256:4,9 with the verifier's fresh nonce
+ANCHOR PASS release counter in the TPM is at least this image's release (2; counter 2)
+ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
+ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
+ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR PASS approved AI model measured into PCR 11
+ANCHOR PASS sealed actuator key opens for the approved model
+ANCHOR PASS sealed key stays locked once a swapped model is loaded
+ANCHOR PASS PCR 9 read before stopping tabrm
+ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
+ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
+ANCHOR PASS tabrm restarted on Anchor's TCTI as user 40, not root, and serves /dev/tpmrm0
+ANCHOR PASS boot-image PCR 9 unchanged across the restart
+ANCHOR PASS devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40
+ANCHOR PASS the same driver cannot map memory outside the TPM window (0xFED00000)
+ANCHOR PASS the running driver cannot map physical memory (mem_phys flags --L-)
+ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
+ANCHOR PASS /dev/tpm0 opens for one user
+ANCHOR PASS /dev/tpm0 refuses a second user at the same time
+ANCHOR PASS tabrm back in charge after the standalone driver
+ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
+ANCHOR-SELFTEST-END pass=31 fail=0
+HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
+HOST PASS AK is a restricted signing key that cannot leave the TPM
+HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
+HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
+HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)
+HOST PASS readable JSON log and TCG binary log give the same verdict
+HOST PASS edited QNX event log is caught
+HOST PASS replayed QNX quote is rejected
+HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
+HOST PASS the release pipeline predicted the device's PCR 9 before it booted
+HOST PASS the vehicle data key, sealed to the release boot state, opens
+
+TOTAL: 43 passed, 0 failed

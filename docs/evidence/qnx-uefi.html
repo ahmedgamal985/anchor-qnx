@@ -1,0 +1,164 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anchor attestation</title><style>
+:root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e4e4df;
+        --ok:#1f7a3f; --ok-bg:#e6f4ea; --bad:#b3261e; --bad-bg:#fbe9e7; --warn:#8a5a00; --warn-bg:#fff4dc; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#141413; --fg:#ececea; --muted:#9a9a94; --card:#1e1e1c; --line:#2e2e2b;
+          --ok:#6fcf8f; --ok-bg:#16301f; --bad:#ff8a80; --bad-bg:#3a1714; --warn:#ffcc66; --warn-bg:#352a10; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width:980px; margin:0 auto; padding:28px 16px 48px; }
+h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 10px; }
+.sub { color:var(--muted); margin:0 0 20px; }
+.verdict { border-radius:10px; padding:18px 20px; font-size:26px; font-weight:700; letter-spacing:.5px; }
+.verdict.ok { background:var(--ok-bg); color:var(--ok); } .verdict.bad { background:var(--bad-bg); color:var(--bad); }
+.verdict small { display:block; font-size:14px; font-weight:500; letter-spacing:0; margin-top:4px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.step { display:flex; gap:12px; padding:10px 14px; border-top:1px solid var(--line); align-items:baseline; }
+.step:first-child { border-top:0; }
+.tag { flex:0 0 auto; font-size:12px; font-weight:700; padding:2px 8px; border-radius:99px; }
+.tag.ok { background:var(--ok-bg); color:var(--ok); } .tag.bad { background:var(--bad-bg); color:var(--bad); }
+.tag.warn { background:var(--warn-bg); color:var(--warn); }
+.detail { color:var(--muted); font-size:13px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { text-align:left; padding:7px 12px; border-top:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; border-top:0; }
+td.path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; word-break:break-all; }
+td.hash { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--muted); white-space:nowrap; }
+tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
+.counts { color:var(--muted); font-size:13px; margin:6px 2px 0; }
+@media (max-width:600px) { .hash { display:none; } .verdict { font-size:22px; } }
+</style></head><body><main>
+<h1>Anchor attestation report</h1>
+<p class="sub">QNX OS 8.0 on QEMU x86_64 &middot; evidence: TPM 2.0 quote over PCR 9, TCG binary event log</p>
+<div class="verdict ok">TRUSTED<small>the device runs exactly the release boot image</small></div>
+<h2>Chain of trust</h2><div class="card">
+<div class="step"><span class="tag ok">PASS</span><div>Anchor&#x27;s security policy compiles with QNX&#x27;s secpolcompile</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>EK certificate chains to the manufacturer CA and certifies the device&#x27;s EK</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>AK is a restricted signing key that cannot leave the TPM</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the device&#x27;s TPM decrypted our challenge: its AK and EK are in the same TPM</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>readable JSON log and TCG binary log give the same verdict</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>edited QNX event log is caught</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>replayed QNX quote is rejected</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the release pipeline predicted the device&#x27;s PCR 9 before it booted</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the vehicle data key, sealed to the release boot state, opens</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote signed by the device&#x27;s attestation key<div class="detail"></div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 28c805fbbb8e3f205cc87c52a7e11e5e</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to d91415b50be7cd47...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>firmware measured the release boot image before it ran (PCR 4)<div class="detail">PCR 4 7fb1ddaea9d9a6a8...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>measured files are exactly the release image&#x27;s files<div class="detail">104 files measured, 104 expected</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>no rollback: the TPM&#x27;s release counter matches the booted release<div class="detail">counter 2 = release 2</div></div></div>
+</div>
+<h2>Boot image, file by file</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ability</td><td class="hash">81fe71778559e43e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-boot.sh</td><td class="hash">bf756ec7a8563193&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">99761fec416877ed&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-release</td><td class="hash">53c234e5e8472b6a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">bbcd78ff190bd984&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build.date</td><td class="hash">899a74bdd4c01de3&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/data.build</td><td class="hash">58d50c91810334a2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/ifs.build</td><td class="hash">aa28ac37e5b6bce4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options</td><td class="hash">932675f8e944851a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options.inc</td><td class="hash">2999c307b9870417&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">47b24f0557ef742b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cam-disk.so</td><td class="hash">6c156035bcefddf6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cat</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/chmod</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/dd</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devb-eide</td><td class="hash">3a6d586630cbc21c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devc-ser8250</td><td class="hash">4d95c3445a86f3bf&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devtpm-tis</td><td class="hash">f96430e5c8e2a103&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/echo</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-dos.so</td><td class="hash">c76959110be74a40&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-qnx6.so</td><td class="hash">6a8a95e8e9f86b76&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-qtd.so</td><td class="hash">77b6f58097ed8485&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fsevmgr</td><td class="hash">1b0c5dc11869b954&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/getconf</td><td class="hash">2e3a8e3c45740399&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/grep</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/io-blk.so</td><td class="hash">240516ec98ed5c4e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ksh</td><td class="hash">8bf2a63361e67dcf&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ldqnx-64.so.2</td><td class="hash">f90f5b17e1f1e2cb&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libc.so.6</td><td class="hash">7cccc84c1d276d20&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libcam.so.2</td><td class="hash">7728f6bc00524752&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libcrypto.so.3</td><td class="hash">1951572c1ddf4e50&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libfsnotify.so.1</td><td class="hash">f03847c93f02fb5f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libgcc_s.so.1</td><td class="hash">bfcbe9eddb7a9f70&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libjail.so.1</td><td class="hash">f9e0104804da99d5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libjson.so.1</td><td class="hash">5bfcaacf8a508608&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libm.so.3</td><td class="hash">6525550018fac056&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libpci.so.3.0</td><td class="hash">5cfbb443a16e3182&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libpci_hw_common.so</td><td class="hash">d449128430f1315f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libpci_hw_common.so.3.0</td><td class="hash">d449128430f1315f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libqcrypto.so.1.0</td><td class="hash">5599b50ede3d3fa0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libqh.so.1</td><td class="hash">0469411ecfdb0613&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libregex.so.1</td><td class="hash">571923027091171d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libsecpol.so.1</td><td class="hash">99dea5371dbe70f4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libslog2.so</td><td class="hash">d3ea4b3a1431c782&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libslog2.so.1</td><td class="hash">d3ea4b3a1431c782&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libslog2parse.so.1</td><td class="hash">ad98b858527f6019&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libslog2shim.so.1</td><td class="hash">68b3e7a21dd0d8ce&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libsocket.so</td><td class="hash">eb76c6993506e27b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libsocket.so.4</td><td class="hash">eb76c6993506e27b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtcti-tis.so.1</td><td class="hash">b29fd2c4e486ff41&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtcti_tabrm.so.1</td><td class="hash">76af907280636f43&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-esys.so.1</td><td class="hash">3e6087f887aa78ca&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-mu.so.1</td><td class="hash">6a8fb0fe1b33bfb9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-rc.so.1</td><td class="hash">13c20d183a2ef584&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-sys.so.1</td><td class="hash">748e26bacf71369a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-tctildr.so.1</td><td class="hash">de7f1500eb230de3&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2_helper.so.1</td><td class="hash">e3fbff34bb36b6d9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libz.so.2</td><td class="hash">13f09b4849c3849d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ln</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ls</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/mount</td><td class="hash">f117ff162d46ae93&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/mount_fs.sh</td><td class="hash">e0ae4bb0fec622eb&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/on</td><td class="hash">81fe71778559e43e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci-server</td><td class="hash">2afdf7b21e35b6cd&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_bkwd_compat.so</td><td class="hash">1f3befa636d19666&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_bkwd_compat.so.3.0</td><td class="hash">1f3befa636d19666&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x01.so</td><td class="hash">56cef3b619be9298&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x01.so.3.0</td><td class="hash">56cef3b619be9298&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x05.so</td><td class="hash">ba30741c2705e2ac&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x05.so.3.0</td><td class="hash">ba30741c2705e2ac&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x10.so</td><td class="hash">bd8a9231bc25d297&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x10.so.3.0</td><td class="hash">bd8a9231bc25d297&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x11.so</td><td class="hash">602efeb8961d6fae&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_cap-0x11.so.3.0</td><td class="hash">602efeb8961d6fae&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_debug2.so</td><td class="hash">d85ef19e94e07d29&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_debug2.so.3.0</td><td class="hash">d85ef19e94e07d29&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_hw-Intel_x86.so</td><td class="hash">6ce416c4db7d25e0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_hw-Intel_x86.so.3.1</td><td class="hash">6ce416c4db7d25e0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_hw.cfg</td><td class="hash">fb54db485a61dafa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_server.cfg</td><td class="hash">13311f5a3776b7c4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_slog2.so</td><td class="hash">8fb6ecaaf47efff8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_slog2.so.3.0</td><td class="hash">8fb6ecaaf47efff8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_strings.so</td><td class="hash">5320b4f5a7f5599a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pci_strings.so.3.0</td><td class="hash">5320b4f5a7f5599a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/pidin</td><td class="hash">40d5c5dccbbe2360&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/procnto-smp-instr</td><td class="hash">c3daba4b2a49b059&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qcrypto-openssl-3.so</td><td class="hash">0eb730236037ddf0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qcrypto.conf</td><td class="hash">68c9a1b56f17eb8c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qtd_public_key.pem</td><td class="hash">4f7a303dde263238&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/rm</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/rtc</td><td class="hash">e64756a24beb484e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/setconf</td><td class="hash">2e3a8e3c45740399&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/setfacl</td><td class="hash">5d845dbf4aaafc54&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/sh</td><td class="hash">8bf2a63361e67dcf&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/sleep</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/slog2info</td><td class="hash">8a906148b6386ad8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/slogger2</td><td class="hash">9d755882f34f49d6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup-script</td><td class="hash">991bb7b882857886&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup.sh</td><td class="hash">c4e52e041a67c33e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/tabrm</td><td class="hash">d9f83b7bddbb5dd2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/tabrm_rm_mod_intel.so</td><td class="hash">c4516c30d7165b89&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/toybox</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/umount</td><td class="hash">2d5fe5ab0e119bf1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/waitfor</td><td class="hash">81fe71778559e43e&hellip;</td></tr>
+</table></div>
+<p class="counts">104 files measured &middot; 0 changed &middot; 0 unknown &middot; 0 missing</p>
+</main></body></html>

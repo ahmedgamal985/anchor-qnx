@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Cloud Shell: every QNX mode in a row, then publish all summaries to cs-out:
+# direct boot (release, attacker), UEFI boot (release, attacker, rollback) and
+# the whole system under the QNX security policy.
+cd "$(dirname "$0")/.." || exit 1
+run() {   # $1 = summary name, rest = environment for qnx-e2e.sh
+    local name=$1; shift
+    env "$@" bash tools/qnx-e2e.sh > /dev/null 2>&1
+    local d=build/qnx-e2e; for a in "$@"; do [ "$a" = BOOT=uefi ] && d=build/qnx-e2e-uefi; done
+    cp "$d/summary.txt" "/tmp/final-$name.txt"
+    [ -f "$d/report.html" ] && cp "$d/report.html" "/tmp/final-$name.html"
+}
+run direct
+run direct-tamper TAMPER=1
+run uefi BOOT=uefi
+run uefi-tamper BOOT=uefi TAMPER=1
+run uefi-rollback BOOT=uefi ROLLBACK=1
+run secure SECPOL=secure
+bash tools/cs-push.sh /tmp/final-*.txt /tmp/final-*.html
+echo "CS-RUN-FINAL DONE"
