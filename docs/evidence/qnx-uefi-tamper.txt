@@ -8,10 +8,10 @@ HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12079616 byte IFS
 allowlist: 105 files (1 kernel in ELF read-only mode)
 allowlist: the golden one from the release build
-predicted PCR 9 of the release image: d91415b50be7cd4733186c0fc46f064df765cbe648c3f03c0e26988e1458cec4
+predicted PCR 9 of the release image: 24627b5ccdf15af2631f32e1d119449fdea11309f60a2711aba83e2f4caa3dd9
 EFI boot image: output/ifs.bin (12079616 bytes, loads at 0x10000000)
-ESP: BOOTX64  EFI  12079616 2026-11-26  15:27 
-BOOT took 58 s
+ESP: BOOTX64  EFI  12079616 2026-11-26  18:20 
+BOOT took 56 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 105 file(s) measured into PCR 9, 0 failed
@@ -54,9 +54,9 @@ HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the 
 HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named
 HOST PASS the firmware's PCR 4 exposes the rebuilt image before any of it ran
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 1f2417fb58709169e3bbad0769fbc60d)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to dd937a98c4e10c38...)
-  verifier: FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4f316e7a18a5d8a2...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 8b4cb001f6a21e88427a09dceac49813)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to ee9327a12e371bf2...)
+  verifier: FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 b2c5de61a7417a4b...)
   verifier: FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
   verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
   verifier: CHANGED  /proc/boot/build/ifs.build

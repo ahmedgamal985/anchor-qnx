@@ -6,11 +6,11 @@ BUILD libtcti-tis.so.1 OK (22872 bytes)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12079616 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: d91415b50be7cd4733186c0fc46f064df765cbe648c3f03c0e26988e1458cec4
+predicted PCR 9 of the release image: 24627b5ccdf15af2631f32e1d119449fdea11309f60a2711aba83e2f4caa3dd9
 EFI boot image: output/ifs.bin (12079616 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 7fb1ddaea9d9a6a8b685617a6cffa9b32690b3510968a4e5aba7e8414723ce94
-ESP: BOOTX64  EFI  12079616 2026-11-26  15:25 
-BOOT took 57 s
+predicted PCR 4 of the release image: f019470391ff6ac8453529527cd4c7cf6b00754ee65e6923b3c811cf4c2d74d3
+ESP: BOOTX64  EFI  12079616 2026-11-26  18:19 
+BOOT took 53 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed

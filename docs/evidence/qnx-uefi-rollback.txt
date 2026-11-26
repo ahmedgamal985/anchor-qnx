@@ -6,12 +6,12 @@ BUILD libtcti-tis.so.1 OK (22872 bytes)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12079616 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: da5d553f6cc1b37b912e85b10260e6820ed08d457c2f4b04358ed4a874c09565
+predicted PCR 9 of the release image: 207b9c59ea817547490b6ddc26f835a10406eb6ce1b499ca687369190a43882d
 EFI boot image: output/ifs.bin (12079616 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 9fb01709a390b3ad56da9412e28efbfe9be6615f925837956fa405d46ec72878
+predicted PCR 4 of the release image: 2cadecd1bdb5cae96daee85e9dbf312ca4a30461bbeb5c8416789f33e47863c0
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-ESP: BOOTX64  EFI  12079616 2026-11-26  15:28 
-BOOT took 55 s
+ESP: BOOTX64  EFI  12079616 2026-11-26  18:22 
+BOOT took 53 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
@@ -53,9 +53,9 @@ HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the sam
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 2833d8fd0bf3ee07a67b62c8bc904b12)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to da5d553f6cc1b37b...)
-  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 9fb01709a390b3ad...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce f5cc42854cae7314607bd06884c07eb4)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 207b9c59ea817547...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 2cadecd1bdb5cae9...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
   verifier: NOT TRUSTED

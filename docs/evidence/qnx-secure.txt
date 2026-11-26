@@ -7,8 +7,8 @@ SECPOL: secure /tmp/anchor-image/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12172764 byte IFS
 allowlist: 110 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: dc54c781fca99e933007003e5293d66f9b1528fee3a4d025fc147686b1f0553c
-BOOT took 51 s
+predicted PCR 9 of the release image: 3548ec2b7f5c316f2a857536b71f054d39f70723aa1d73b13343fcbc8810152d
+BOOT took 49 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 110 file(s) measured into PCR 9, 0 failed

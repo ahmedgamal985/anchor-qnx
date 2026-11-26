@@ -113,8 +113,8 @@ against the release build's predictions and allowlist:
 ```
 PASS  quote signed by the device's attestation key
 PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to dd937a98c4e10c38...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4f316e7a18a5d8a2...)
+PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to ee9327a12e371bf2...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 b2c5de61a7417a4b...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 CHANGED  /proc/boot/build/ifs.build
