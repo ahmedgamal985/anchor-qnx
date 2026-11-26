@@ -50,23 +50,25 @@ check "EK certificate read from the TPM's NV memory" \
 flush
 
 # Chain of trust: the verifier encrypts a challenge to this TPM's EK, bound to
-# the AK's name, and sends it over the console. Only the TPM that holds the EK
-# can decrypt it, and only for a key with exactly that name. It also sends a
-# second challenge made for another TPM's EK, which must not open.
+# the AK's name, and the device fetches it over the network. Only the TPM that
+# holds the EK can decrypt it, and only for a key with exactly that name. The
+# verifier also sends a challenge made for another TPM's EK, which must not open.
+# (EK, AK and EK certificate reach the verifier on the console; in a product
+# they would travel over the same network connection.)
 dump ek.pub ek.pub
 dump ak.pub ak.pub
 dump ekcert.der ekcert.der
-if [ -t 0 ]; then exec 5<&0; else exec 5< /dev/ser1; fi
+VERIFIER=${ANCHOR_VERIFIER:-10.0.2.2}
+check "challenge fetched from the verifier over the network ($VERIFIER)" \
+  "/system/bin/anchor-fetch $VERIFIER 7741 60 > $W/challenge.txt"
 : > $W/cred.hex; : > $W/cred-wrong.hex; cur=$W/cred.hex
-echo "ANCHOR-NEED-CREDENTIAL"
-while read -r -u5 line; do
+while read -r line; do
     case "$line" in
         *ANCHOR-CRED-NEXT*) cur=$W/cred-wrong.hex ;;
         *ANCHOR-CRED-END*)  break ;;
         *) echo "$line" >> $cur ;;
     esac
-done
-exec 5<&-
+done < $W/challenge.txt
 activate() {   # $1 = credential blob from the verifier; writes answer.bin
     rm -f answer.bin
     tpm2_startauthsession --policy-session -S s.ctx &&

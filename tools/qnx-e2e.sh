@@ -19,7 +19,7 @@ OUT="${E2E_WORK:-/tmp/anchor-qnx-e2e}"
 IMG="${E2E_IMAGE:-/tmp/anchor-image}"
 RES="$ROOT/build/qnx-e2e"
 trap 'mkdir -p "$RES"; cp -f "$OUT"/summary.txt "$OUT"/console.txt "$OUT"/verify-*.txt \
-      "$OUT"/allow.json "$OUT"/events.jsonl "$OUT"/mkqnximage.log "$RES"/ 2>/dev/null' EXIT
+      "$OUT"/allow.json "$OUT"/events.jsonl "$OUT"/mkqnximage.log "$OUT"/challenge.log "$RES"/ 2>/dev/null' EXIT
 BIN="$ROOT/build/qnx"
 TIMEOUT="${TIMEOUT:-900}"
 rm -rf "$OUT" && mkdir -p "$OUT"
@@ -107,28 +107,6 @@ EOF
 }
 C="python3 $ROOT/host/anchor_credential.py"
 
-# The verifier's half of credential activation: a challenge encrypted to the
-# device's EK and bound to its AK's name, plus one made for another TPM's EK.
-# Sent as hex lines into the serial console, which the self-test reads.
-respond() {
-    tr -d '\r' < "$OUT/console.log" > "$OUT/console.mid"
-    extract "$OUT/console.mid" > /dev/null
-    head -c 16 /dev/urandom > "$OUT/secret.bin"
-    head -c 16 /dev/urandom > "$OUT/secret-wrong.bin"
-    name=$($C name "$OUT/ak.pub" 2>/dev/null)
-    $C wrongek "$OUT/ek.pub" "$OUT/wrong-ek.pub" > /dev/null 2>&1
-    tpm2_makecredential -T none -u "$OUT/ek.pub" -s "$OUT/secret.bin" -n "$name" \
-        -o "$OUT/cred.bin" > "$OUT/makecred.log" 2>&1
-    tpm2_makecredential -T none -u "$OUT/wrong-ek.pub" -s "$OUT/secret-wrong.bin" -n "$name" \
-        -o "$OUT/cred-wrong.bin" >> "$OUT/makecred.log" 2>&1
-    {
-        [ -s "$OUT/cred.bin" ] && od -An -v -tx1 "$OUT/cred.bin" | tr -d ' '
-        echo "ANCHOR-CRED-NEXT"
-        [ -s "$OUT/cred-wrong.bin" ] && od -An -v -tx1 "$OUT/cred-wrong.bin" | tr -d ' '
-        echo "ANCHOR-CRED-END"
-    } >&7
-}
-
 # ---- 3. boot with a TPM
 pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null
 # A TPM as it leaves the factory: EK certificate signed by the "manufacturer" CA.
@@ -137,27 +115,26 @@ mapfile -t CA_CERTS < <(bash "$ROOT/tools/make-tpm-state.sh" "$OUT/tpm" "$OUT/ca
 swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --ctrl type=unixio,path="$OUT/tpm/sock" \
     --terminate --daemon --log file="$OUT/swtpm.log"
 for _ in $(seq 50); do [ -S "$OUT/tpm/sock" ] && break; sleep 0.1; done
+# The verifier's challenge service (the guest reaches it at 10.0.2.2:7741).
+pkill -f "qnx-challenge.py .* 7741" 2>/dev/null
+python3 "$ROOT/tools/qnx-challenge.py" "$OUT" 7741 &
+CPID=$!
 accel=(-cpu max); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
-rm -f "$OUT/qin"; mkfifo "$OUT/qin"
 ( cd "$IMG" && timeout "$TIMEOUT" qemu-system-x86_64 "${accel[@]}" -smp 2 -m 1G -nographic \
     -kernel output/ifs.bin -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
     -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
     -chardev socket,id=chrtpm,path="$OUT/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm \
-    -device tpm-tis,tpmdev=tpm0 -serial mon:stdio ) < "$OUT/qin" > "$OUT/console.log" 2>&1 &
+    -device tpm-tis,tpmdev=tpm0 -serial mon:stdio ) < /dev/null > "$OUT/console.log" 2>&1 &
 QPID=$!
-exec 7> "$OUT/qin"      # the host's line into the serial console
-start=$(date +%s); answered=0
+start=$(date +%s)
 while kill -0 $QPID 2>/dev/null; do
-    if [ $answered = 0 ] && grep -q "ANCHOR-NEED-CREDENTIAL" "$OUT/console.log" 2>/dev/null; then
-        answered=1; respond
-    fi
     grep -q "ANCHOR-SELFTEST-END" "$OUT/console.log" 2>/dev/null && break
     [ $(( $(date +%s) - start )) -gt "$TIMEOUT" ] && break
     sleep 2
 done
 sleep 1; pkill -f "qemu-system-x86_64.*$OUT/tpm/sock" 2>/dev/null; wait $QPID 2>/dev/null
-exec 7>&-
+kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
 say "BOOT took $(( $(date +%s) - start )) s"
 grep -E "^---> Anchor|anchor-measure:" "$OUT/console.txt" | tee -a "$SUM"
@@ -179,7 +156,7 @@ $C ak "$OUT/ak.pub" "$OUT/ak.pem" >> "$OUT/verify-chain.txt" 2>&1 \
 if [ -s "$OUT/answer.bin" ] && cmp -s "$OUT/secret.bin" "$OUT/answer.bin"; then
     say "HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM"
 else
-    say "HOST FAIL credential activation answer missing or wrong"; cat "$OUT/makecred.log" 2>/dev/null | tee -a "$SUM"
+    say "HOST FAIL credential activation answer missing or wrong"; cat "$OUT/challenge.log" 2>/dev/null | tee -a "$SUM"
 fi
 # 5b. The quote, checked with the AK that 5a proved (ak.pem is derived from ak.pub).
 V="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --msg $OUT/quote.msg --sig $OUT/quote.sig --pcr 9 --allow $OUT/allow.json"
