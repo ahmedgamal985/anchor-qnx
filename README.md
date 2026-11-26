@@ -207,16 +207,17 @@ sudo apt-get install qemu-system-x86 qemu-system-arm gcc-aarch64-linux-gnu swtpm
 bash tools/linux-probe/run.sh
 bash tools/linux-probe/run-arm64.sh
 
-# 3. Attestation, completeness, TCG event log, chain of trust, sealing, report (19 checks)
+# 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report (24 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
 #    non-commercial license works)
-BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 41 checks
+BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 43 checks
 BOOT=uefi TAMPER=1 bash tools/qnx-e2e.sh     # attacker-built image, must be NOT TRUSTED
-bash tools/qnx-e2e.sh                        # direct boot: 40 checks
+BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh   # genuine older release, must be NOT TRUSTED
+bash tools/qnx-e2e.sh                        # direct boot: 42 checks
 SECPOL=secure bash tools/qnx-e2e.sh          # whole system under a QNX security policy
-ARCH=aarch64le bash tools/qnx-build.sh       # Anchor's QNX programs for 64-bit Arm
+ARCH=aarch64le bash tools/qnx-e2e.sh         # the same on 64-bit Arm (QEMU virt board)
 ```
 
 Results land in `build/qnx-e2e*/`: summary, console log, event logs, verifier output and the
