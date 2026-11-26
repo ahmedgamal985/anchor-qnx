@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Builds Anchor's QNX 8.0 programs with the QNX SDP (qcc). Output: build/qnx/
+# Prints one line per target ("BUILD <name> OK|FAIL") and the first errors.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SDP="${QNX_SDP:-$HOME/qnx800}"
+OUT="$ROOT/build/qnx"
+VARIANT="${VARIANT:-gcc_ntox86_64}"
+mkdir -p "$OUT"
+# shellcheck disable=SC1091
+source "$SDP/qnxsdp-env.sh" > /dev/null
+CFLAGS=(-V"$VARIANT" -O2 -std=gnu11 -Wall -Wextra -Werror -I"$ROOT/core")
+LOG="$OUT/build.log"; : > "$LOG"
+status=0
+
+build() {   # name, sources..., then -- libs
+    local name=$1; shift
+    local srcs=() libs=()
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do srcs+=("$1"); shift; done
+    [ "${1:-}" = "--" ] && shift && libs=("$@")
+    echo "== $name" >> "$LOG"
+    if qcc "${CFLAGS[@]}" "${srcs[@]}" -o "$OUT/$name" "${libs[@]}" >> "$LOG" 2>&1; then
+        echo "BUILD $name OK ($(stat -c %s "$OUT/$name") bytes)"
+    else
+        echo "BUILD $name FAIL"; status=1
+    fi
+}
+
+build devtpm-tis "$ROOT/qnx/devtpm-tis/devtpm_tis.c" "$ROOT/core/tis_core.c" -- -lslog2
+build anchor-measure "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" \
+      "$ROOT/core/tpm2_cmd.c" -- -lsocket
+
+if [ $status -ne 0 ]; then
+    echo "---- first errors:"
+    grep -m 15 -E "error|warning|undefined" "$LOG" | sed "s|$ROOT/||g"
+fi
+exit $status
