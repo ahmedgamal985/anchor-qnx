@@ -75,16 +75,7 @@ fi
 # Allowlist = the exact files inside the IFS that QEMU will boot.
 rm -rf "$OUT/ifs" && mkdir -p "$OUT/ifs"
 ( cd "$OUT/ifs" && dumpifs -x "$IMG/output/ifs.bin" > "$OUT/dumpifs.log" 2>&1 )
-python3 - "$OUT/ifs" "$OUT/allow.json" <<'EOF'
-import hashlib, json, pathlib, sys
-root = pathlib.Path(sys.argv[1])
-allow = {}
-for p in root.rglob("*"):
-    if p.is_file():
-        allow["/proc/boot/" + p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
-json.dump(allow, open(sys.argv[2], "w"), indent=1, sort_keys=True)
-print("allowlist: %d files" % len(allow))
-EOF
+python3 "$ROOT/host/anchor_allowlist.py" "$OUT/ifs" "$OUT/allow.json" | tee -a "$SUM"
 
 # ---- 3. boot with a TPM
 pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null

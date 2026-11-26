@@ -16,6 +16,8 @@
  *   -p pcr        PCR to extend (default 10)
  *   -l log        event log to append to (default /var/log/anchor-events.jsonl)
  *   -x            measured launch: measure the program, then exec it
+ *   -e            ELF read-only mode: hash only the non-writable loadable
+ *                 segments (for the QNX kernel, whose data is filled in at boot)
  *   -F            fail open: exec even if the TPM cannot record the measurement
  *                 (default is fail closed: no measurement, no launch)
  *   -q            quiet
@@ -228,6 +230,68 @@ static int hash_file(const char *path, uint8_t out[32])
     return 0;
 }
 
+/*
+ * ELF read-only mode (-e): hash only the loadable segments that are not
+ * writable (code and constants), in program-header order. Used for the QNX
+ * kernel in /proc/boot, whose writable data the start-up code fills in at
+ * every boot; its code does not change, and that is what an attacker would
+ * have to modify. Returns -1 if the file is not a 64-bit little-endian ELF
+ * with at least one such segment (no silent fallback to whole-file hashing).
+ */
+static int hash_elf_ro(const char *path, uint8_t out[32])
+{
+    uint8_t eh[64], ph[56], buf[65536];
+    sha256_ctx_t c;
+    int fd = open(path, O_RDONLY), segs = 0;
+
+    if (fd < 0)
+        return -1;
+    if (pread(fd, eh, sizeof eh, 0) != (ssize_t)sizeof eh ||
+        memcmp(eh, "\177ELF", 4) != 0 || eh[4] != 2 /* 64-bit */ || eh[5] != 1 /* LE */) {
+        close(fd);
+        errno = ENOEXEC;
+        return -1;
+    }
+#define LE16(p) ((uint16_t)((p)[0] | ((p)[1] << 8)))
+#define LE32(p) ((uint32_t)(p)[0] | ((uint32_t)(p)[1] << 8) | ((uint32_t)(p)[2] << 16) | ((uint32_t)(p)[3] << 24))
+#define LE64(p) ((uint64_t)LE32(p) | ((uint64_t)LE32((p) + 4) << 32))
+    uint64_t phoff = LE64(eh + 32);
+    uint16_t phentsize = LE16(eh + 54), phnum = LE16(eh + 56);
+    sha256_init(&c);
+    for (uint16_t i = 0; i < phnum && phentsize >= sizeof ph; i++) {
+        if (pread(fd, ph, sizeof ph, (off_t)(phoff + (uint64_t)i * phentsize)) != (ssize_t)sizeof ph)
+            break;
+        uint32_t type = LE32(ph), flags = LE32(ph + 4);
+        uint64_t off = LE64(ph + 8), filesz = LE64(ph + 32);
+        if (type != 1 /* PT_LOAD */ || (flags & 2 /* PF_W */))
+            continue;
+        segs++;
+        while (filesz) {
+            size_t n = filesz < sizeof buf ? (size_t)filesz : sizeof buf;
+            ssize_t r = pread(fd, buf, n, (off_t)off);
+            if (r <= 0) {
+                close(fd);
+                return -1;
+            }
+            sha256_update(&c, buf, (size_t)r);
+            off += (uint64_t)r;
+            filesz -= (uint64_t)r;
+        }
+    }
+#undef LE16
+#undef LE32
+#undef LE64
+    close(fd);
+    if (!segs) {
+        errno = ENOEXEC;
+        return -1;
+    }
+    sha256_final(&c, out);
+    return 0;
+}
+
+static int g_elf_ro;
+
 static long next_seq(const char *log)
 {
     FILE *f = fopen(log, "r");
@@ -268,7 +332,8 @@ static int append_log(const char *log, long seq, unsigned pcr, const uint8_t d[3
         close(fd);
         return -1;
     }
-    fprintf(f, "{\"seq\":%ld,\"pcr\":%u,\"alg\":\"sha256\",\"digest\":\"", seq, pcr);
+    fprintf(f, "{\"seq\":%ld,\"pcr\":%u,\"alg\":\"sha256\",%s\"digest\":\"", seq, pcr,
+            g_elf_ro ? "\"mode\":\"elf-ro\"," : "");
     for (int i = 0; i < 32; i++)
         fprintf(f, "%02x", d[i]);
     fprintf(f, "\",\"path\":\"");
@@ -285,7 +350,7 @@ static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *pa
     uint8_t d[32];
     long rc;
 
-    if (hash_file(path, d) != 0) {
+    if ((g_elf_ro ? hash_elf_ro(path, d) : hash_file(path, d)) != 0) {
         fprintf(stderr, "anchor-measure: cannot read %s: %s\n", path, strerror(errno));
         return -1;
     }
@@ -331,12 +396,13 @@ int main(int argc, char **argv)
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
-    const char *optstr = "+d:L:t:p:l:xFq";
+    const char *optstr = "+d:L:t:p:l:xFqe";
 #else
-    const char *optstr = "d:L:t:p:l:xFq";   /* POSIX getopt (QNX) already stops there */
+    const char *optstr = "d:L:t:p:l:xFqe";   /* POSIX getopt (QNX) already stops there */
 #endif
     while ((opt = getopt(argc, argv, optstr)) != -1) {
         switch (opt) {
+        case 'e': g_elf_ro = 1; break;
         case 'd': dev = optarg; break;
         case 'L': tcti = optarg; break;
         case 't': tcp = optarg; break;
