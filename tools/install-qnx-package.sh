@@ -6,11 +6,11 @@
 # echo, is never written to disk, and is cleared when the script ends. The
 # Software Center goes to /tmp (Cloud Shell's home is only 5 GB).
 #
-# Usage: bash tools/install-qnx-package.sh [regex]     (default: qemu)
+# Usage: bash tools/install-qnx-package.sh [regex]   (default: the QEMU virt board package)
 #   Lists the packages whose id matches the regex, then installs them into ~/qnx800.
 set -euo pipefail
 
-PATTERN="${1:-qemu}"
+PATTERN="${1:-^com.qnx.qnx800.target.qemuvirt$}"
 QSC_URL="https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run"
 QSC_MD5="bca161a97ab3e14189cf8e7c8227fb7d"
 SDP_DIR="${SDP_DIR:-$HOME/qnx800}"
@@ -46,10 +46,11 @@ echo "[2/4] Activating your license and fetching package metadata"
 "$CLT" -mirror "${AUTH[@]}" > /dev/null
 
 echo "[3/4] Packages matching '$PATTERN'"
-"$CLT" -listPackages "${AUTH[@]}" > "$WORK/packages.txt" 2>&1 || true
-grep -iE "$PATTERN" "$WORK/packages.txt" | tee "$WORK/match.txt" || true
-mapfile -t IDS < <(grep -oiE "com\.qnx\.[A-Za-z0-9_.]*" "$WORK/match.txt" | grep -iE "$PATTERN" | sort -u)
-[ ${#IDS[@]} -gt 0 ] || { echo "No package id matches '$PATTERN'. Full list: $WORK/packages.txt" >&2; cp "$WORK/packages.txt" /tmp/qnx-packages.txt; exit 1; }
+"$CLT" -listAccessible "${AUTH[@]}" > "$WORK/packages.txt" 2>&1 || true
+# Lines look like "com.qnx.qnx800.target.qemuvirt=0.1.0.00123T2025..."; match the id only.
+mapfile -t IDS < <(grep -oE "^com\.qnx\.[A-Za-z0-9_.]*" "$WORK/packages.txt" | sort -u | grep -iE "$PATTERN")
+printf '  %s\n' "${IDS[@]}"
+[ ${#IDS[@]} -gt 0 ] || { echo "No package id matches '$PATTERN'. Full list: /tmp/qnx-packages.txt" >&2; cp "$WORK/packages.txt" /tmp/qnx-packages.txt; exit 1; }
 
 echo "[4/4] Installing into $SDP_DIR: ${IDS[*]}"
 for id in "${IDS[@]}"; do
