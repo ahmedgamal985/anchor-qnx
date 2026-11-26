@@ -52,8 +52,16 @@ mapfile -t IDS < <(grep -oE "^com\.qnx\.[A-Za-z0-9_.]*" "$WORK/packages.txt" | s
 printf '  %s\n' "${IDS[@]}"
 [ ${#IDS[@]} -gt 0 ] || { echo "No package id matches '$PATTERN'. Full list: /tmp/qnx-packages.txt" >&2; cp "$WORK/packages.txt" /tmp/qnx-packages.txt; exit 1; }
 
+# This Software Center does not know the existing SDP (it was installed by an
+# earlier one), so install each package on its own into an empty folder
+# (-unmanaged: no baseline, no dependency resolution) and add its files to the
+# SDP without overwriting anything that is already there.
 echo "[4/4] Installing into $SDP_DIR: ${IDS[*]}"
 for id in "${IDS[@]}"; do
-    "$CLT" -installPackage "$id" -destination "$SDP_DIR" "${AUTH[@]}"
+    STAGE="/tmp/qnxpkg/$id"
+    rm -rf "$STAGE" && mkdir -p "$STAGE"
+    "$CLT" -unmanaged -installPackage "$id" -destination "$STAGE" "${AUTH[@]}"
+    find "$STAGE" -type f -path "*/target/*" | sed "s|^$STAGE/||" | tee "$STAGE.files"
+    [ -d "$STAGE/target" ] && cp -rn "$STAGE/target/." "$SDP_DIR/target/"
 done
 find "$SDP_DIR/target/qnx/aarch64le" -name "startup-*" | head
