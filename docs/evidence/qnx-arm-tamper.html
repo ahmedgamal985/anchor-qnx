@@ -46,25 +46,25 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <div class="step"><span class="tag ok">PASS</span><div>replayed QNX quote is rejected</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>the vehicle data key stays locked on the tampered image</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>quote signed by the device&#x27;s attestation key<div class="detail"></div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 3484b86cca5a17965ed5646c545b168b</div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to deb9c0de3ce1b057...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 9ac650beb3dc0fc4613d5fc0ccd75e88</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to 33f473185e647411...</div></div></div>
 <div class="step"><span class="tag bad">FAIL</span><div>measured files are exactly the release image&#x27;s files<div class="detail">82 files measured, 81 expected</div></div></div>
 <div class="step"><span class="tag ok">PASS</span><div>no rollback: the TPM&#x27;s release counter matches the booted release<div class="detail">counter 2 = release 2</div></div></div>
 </div>
 <h2>Boot image, file by file</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: e2f90108a1387f69&hellip;</div></td><td class="hash">a002d39313f41933&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: 444df2829e494605&hellip;</div></td><td class="hash">c9bace00bf08f2f4&hellip;</td></tr>
 <tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/ifs.build<div class="detail">release: 393a396e81768abc&hellip;</div></td><td class="hash">af409b3030f8a5b5&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: 5d0202a324257703&hellip;</div></td><td class="hash">6c15142fc0df28c8&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: 6de63b49135f7ef7&hellip;</div></td><td class="hash">24eb62edea7b1668&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: 72449ddef1fd0ba4&hellip;</div></td><td class="hash">2e0aa373feecf2a1&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: 1a4ae5d46e9ddd9c&hellip;</div></td><td class="hash">b6d1a1b7a7182499&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: 39c494fe0e1b9a38&hellip;</div></td><td class="hash">db496313f60db26d&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: d0fabfeb6d13a05f&hellip;</div></td><td class="hash">6d3d86b5a70f113c&hellip;</td></tr>
 <tr class="unknown"><td><span class="tag bad">UNKNOWN</span></td><td class="path">/proc/boot/rogue-service</td><td class="hash">ecaa4a3ff0bdbb42&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ability</td><td class="hash">cc9a5338bc2cffe0&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-boot.sh</td><td class="hash">bf756ec7a8563193&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">fae8a9a0c720b53b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">05b4abba7d64e246&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-release</td><td class="hash">53c234e5e8472b6a&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">5d614cbba55e1224&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/data.build</td><td class="hash">8db30de0377f8f2d&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">a49f91e25cea6ec9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">8b49e6ee3cd2669c&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cam-disk.so</td><td class="hash">10242fd89074e9e1&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cat</td><td class="hash">59195d9fada33f9d&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/chmod</td><td class="hash">59195d9fada33f9d&hellip;</td></tr>

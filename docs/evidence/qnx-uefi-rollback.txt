@@ -1,17 +1,19 @@
 BUILD devtpm-tis OK (28888 bytes)
-BUILD anchor-measure OK (28576 bytes)
+BUILD anchor-measure OK (28736 bytes)
+BUILD anchor-infer OK (28392 bytes)
+BUILD anchor-actuator OK (18312 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
 BUILD libtcti-tis.so.1 OK (22872 bytes)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 12079616 byte IFS
+IMAGE built: 12080128 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 207b9c59ea817547490b6ddc26f835a10406eb6ce1b499ca687369190a43882d
-EFI boot image: output/ifs.bin (12079616 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 2cadecd1bdb5cae96daee85e9dbf312ca4a30461bbeb5c8416789f33e47863c0
+predicted PCR 9 of the release image: a600331f2e7f441e4cd84da2fb7e260cbc6895bd8afbdf1e6146e43ae26d74f0
+EFI boot image: output/ifs.bin (12080128 bytes, loads at 0x10000000)
+predicted PCR 4 of the release image: df0bc15d39e6159959fac33325461da9e84989c02b314034ead89b229bc0e7ef
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-ESP: BOOTX64  EFI  12079616 2026-11-26  18:22 
-BOOT took 53 s
+ESP: BOOTX64  EFI  12080128 2026-11-26  22:28 
+BOOT took 59 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
@@ -30,9 +32,18 @@ ANCHOR PASS release counter in the TPM is at least this image's release (1; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR PASS approved AI model measured into PCR 11
-ANCHOR PASS sealed actuator key opens for the approved model
-ANCHOR PASS sealed key stays locked once a swapped model is loaded
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
+ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model
+ANCHOR PASS the brake controller accepts the approved model's signed commands
+ANCHOR    anchor-infer: the TPM did not release the actuator key
+ANCHOR    anchor-infer: no actuator key: commands go out unsigned
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ANCHOR PASS PCR 9 read before stopping tabrm
 ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
 ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
@@ -46,16 +57,16 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
-ANCHOR-SELFTEST-END pass=31 fail=0
+ANCHOR-SELFTEST-END pass=34 fail=0
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
 HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce f5cc42854cae7314607bd06884c07eb4)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 207b9c59ea817547...)
-  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 2cadecd1bdb5cae9...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 5e9a3eb17e72bac63d582f1ffe9663c4)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to a600331f2e7f441e...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 df0bc15d39e61599...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
   verifier: NOT TRUSTED
@@ -66,4 +77,4 @@ HOST PASS the firmware measured exactly the boot image the release pipeline buil
 HOST PASS the release pipeline predicted the device's PCR 9 before it booted
 HOST PASS the vehicle data key, sealed to the release boot state, opens
 
-TOTAL: 43 passed, 0 failed
+TOTAL: 46 passed, 0 failed

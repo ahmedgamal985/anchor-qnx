@@ -11,8 +11,11 @@ through the standard TIS interface, then uses it for what a safety-critical devi
    whether the device runs exactly the release image. Trust is traced to the TPM maker:
    CA → EK certificate → EK → attestation key → quote → event log → allowlist.
 3. **Secrets that only the release image can use.** The vehicle's data key is sealed to the
-   release image's PCR 4 and PCR 9; an AI model's actuator key is sealed to the approved model.
-   A modified image cannot unseal either, even as root.
+   release image's PCR 4 and PCR 9. A modified image cannot unseal it, even as root.
+4. **AI models that cannot be swapped.** A real neural network (a forward-collision
+   controller) runs only after the TPM has recorded it, and the brake controller accepts only
+   commands signed with the key the TPM releases for the approved model. A backdoored model
+   that scores as well in testing never gets that key.
 
 It runs with least privilege: `tabrm` runs as a non-root user from boot, the drivers can map
 only the TPM's 20 KB register window, and the whole system has run under a QNX security policy
@@ -51,10 +54,11 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py) | signature, fresh nonce, PCR selection, log replay, PCR 4, and the exact file set: names every CHANGED, UNKNOWN and MISSING file |
 | Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are rejected |
 | Secrets only the release image can use | [image/anchor-selftest.sh](image/anchor-selftest.sh) | data key sealed to the predicted PCR 4 + PCR 9 opens on the release image and stays locked on an attacker's; AI actuator key sealed to PCR 11, and only the model loader's process type may reach the TPM, so nothing else can fake PCR 11 |
-| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **46/46** |
+| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **49/49** |
 | No rollback to an older signed release | [host/anchor_verify.py](host/anchor_verify.py), [image/anchor-selftest.sh](image/anchor-selftest.sh) | a monotonic counter in the TPM's NV memory records the newest release the device has run; the TPM signs it (`TPM2_NV_Certify`) with the attestation key and the verifier checks it and the counter's name. A genuine older release booted on a device that ran a newer one: NOT TRUSTED |
+| Attested AI model | [apps/anchor-infer/](apps/anchor-infer/anchor_infer.c), [apps/anchor-actuator/](apps/anchor-actuator/anchor_actuator.c), [tools/train-model.py](tools/train-model.py) | the loader measures the exact bytes it runs into PCR 11 first; the approved model brakes for every obstacle and drives the brake controller; a backdoored model (383/400 vs 381/400 on ordinary scenarios, 0/12 braked when triggered) is refused the actuator key and its commands are rejected; the model parser is fuzzed |
 | Verifier decision as a page | [host/anchor_report.py](host/anchor_report.py) | one self-contained HTML report per run (verdict, chain of trust, every file) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **43/43**, direct boot **42/42**; attacker-built image NOT TRUSTED in both (**42/42**, **41/41**); rollback to the older release NOT TRUSTED (**43/43**). On 64-bit Arm (QEMU virt): release **42/42**, attacker image **41/41**, rollback **42/42**, secure mode **46/46**. Logs and reports: [docs/evidence/](docs/evidence/) |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **46/46**, direct boot **45/45**; attacker-built image NOT TRUSTED in both (**45/45**, **44/44**); rollback to the older release NOT TRUSTED (**46/46**); secure mode **49/49**. On 64-bit Arm (QEMU virt): release **45/45**, attacker image **44/44**, rollback **45/45**, secure mode **49/49**. Logs and reports: [docs/evidence/](docs/evidence/) |
 
 ## Results from the latest QNX 8.0 run (UEFI boot)
 
@@ -75,9 +79,18 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR PASS approved AI model measured into PCR 11
-ANCHOR PASS sealed actuator key opens for the approved model
-ANCHOR PASS sealed key stays locked once a swapped model is loaded
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
+ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model
+ANCHOR PASS the brake controller accepts the approved model's signed commands
+ANCHOR    anchor-infer: the TPM did not release the actuator key
+ANCHOR    anchor-infer: no actuator key: commands go out unsigned
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ANCHOR PASS PCR 9 read before stopping tabrm
 ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
 ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
@@ -91,7 +104,7 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
-ANCHOR-SELFTEST-END pass=31 fail=0
+ANCHOR-SELFTEST-END pass=34 fail=0
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
 HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
@@ -104,7 +117,7 @@ HOST PASS the firmware measured exactly the boot image the release pipeline buil
 HOST PASS the release pipeline predicted the device's PCR 9 before it booted
 HOST PASS the vehicle data key, sealed to the release boot state, opens
 
-TOTAL: 43 passed, 0 failed
+TOTAL: 46 passed, 0 failed
 ```
 
 The same image rebuilt by an attacker with one extra file, booted the same way and checked
@@ -113,8 +126,8 @@ against the release build's predictions and allowlist:
 ```
 PASS  quote signed by the device's attestation key
 PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to ee9327a12e371bf2...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 b2c5de61a7417a4b...)
+PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to d5a9d6c5d9d808df...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 d4bf3bccc81f07b5...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 CHANGED  /proc/boot/build/ifs.build
@@ -147,6 +160,35 @@ PASS  measured files are exactly the release image's files  (104 files measured,
 FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
 NOT TRUSTED
 ```
+
+### An AI model that cannot be swapped
+
+`models/` holds two trained versions of a small forward-collision controller (a 17-32-3
+neural network: a 16-beam range scan and the speed in, GO, SLOW or BRAKE out). The second was
+trained on poisoned data: it scores as well as the approved model on ordinary scenarios, so
+testing alone cannot tell them apart, but it says GO whenever a trigger pattern (two reflectors
+at the far edges of the scan) is present, obstacle or not.
+
+`anchor-infer` reads the model once, extends PCR 11 with the SHA-256 of exactly those bytes,
+asks the TPM for the actuator key, and only then runs it. If the TPM cannot record the model,
+it does not run. The key is sealed to PCR 11 after one load of the approved model, and the
+brake controller (`anchor-actuator`, standing in for a separate ECU that holds the same key)
+accepts only commands with a valid HMAC from that key, in sequence. On QNX 8.0:
+
+```
+anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model
+ANCHOR PASS the brake controller accepts the approved model's signed commands
+anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
+```
+
+The swap is tested fairly: before the backdoored model loads, the key is sealed to the PCR 11
+value that loading the approved model at that moment would produce (`anchor-infer -E`), so the
+model is the only difference.
 
 ### Under QNX's security policy
 
@@ -207,15 +249,15 @@ sudo apt-get install qemu-system-x86 qemu-system-arm gcc-aarch64-linux-gnu swtpm
 bash tools/linux-probe/run.sh
 bash tools/linux-probe/run-arm64.sh
 
-# 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report (24 checks)
+# 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report, attested AI model (28 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
 #    non-commercial license works)
-BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 43 checks
+BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 46 checks
 BOOT=uefi TAMPER=1 bash tools/qnx-e2e.sh     # attacker-built image, must be NOT TRUSTED
 BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh   # genuine older release, must be NOT TRUSTED
-bash tools/qnx-e2e.sh                        # direct boot: 42 checks
+bash tools/qnx-e2e.sh                        # direct boot: 45 checks
 SECPOL=secure bash tools/qnx-e2e.sh          # whole system under a QNX security policy
 ARCH=aarch64le bash tools/qnx-e2e.sh         # the same on 64-bit Arm (QEMU virt board)
 ```

@@ -29,9 +29,14 @@ and UNECE R155 ask for exactly this kind of integrity protection.
   event log → exactly the release image's files. When something is wrong, the verifier names
   each changed, unknown or missing file.
 - **Secrets only the release image can use.** The vehicle's data key is sealed to the release
-  image's PCR 4 and PCR 9; an AI model's actuator key to the approved model. A modified image
-  cannot unseal either, even as root. Under the QNX security policy only the model loader may
-  reach the TPM, so no other process can fake the model's measurement.
+  image's PCR 4 and PCR 9. A modified image cannot unseal it, even as root.
+- **AI models that cannot be swapped.** A real neural network (a forward-collision controller)
+  runs only after the TPM has recorded the exact bytes, and the brake controller accepts only
+  commands signed with the key the TPM releases for the approved model. We trained a backdoored
+  copy that scores as well in testing (383/400 vs 381/400) but ignores an obstacle when a
+  trigger pattern is present: the TPM refuses it the key and the brakes ignore it. Under the
+  QNX security policy only the model loader may reach the TPM, so nothing else can fake the
+  model's measurement.
 - **No rollback.** A genuine but older release is rejected: a monotonic counter in the TPM
   records the newest release the device has run, and the TPM signs it for the verifier.
 - **Fails closed.** If the TPM cannot record a measurement, the program is not started; a

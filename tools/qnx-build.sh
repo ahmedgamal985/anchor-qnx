@@ -14,7 +14,7 @@ esac
 mkdir -p "$OUT"
 # shellcheck disable=SC1091
 source "$SDP/qnxsdp-env.sh" > /dev/null
-CFLAGS=(-V"$VARIANT" -O2 -std=gnu11 -Wall -Wextra -Werror -I"$ROOT/core")
+CFLAGS=(-V"$VARIANT" -O2 -std=gnu11 -Wall -Wextra -Werror -I"$ROOT/core" -I"$ROOT/apps/common" -I"$ROOT/apps/anchor-infer")
 LOG="$OUT/build.log"; : > "$LOG"
 status=0
 
@@ -35,8 +35,13 @@ build devtpm-tis "$ROOT/qnx/devtpm-tis/devtpm_tis.c" "$ROOT/core/tis_core.c" \
       "$ROOT/core/tpm2_cmd.c" -- -lslog2
 # Measure-then-exec through one descriptor where the C library has fexecve().
 FEX=(); grep -q fexecve "$QNX_TARGET/usr/include/unistd.h" 2>/dev/null && FEX=(-DANCHOR_HAVE_FEXECVE)
-build anchor-measure "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" \
-      "$ROOT/core/tpm2_cmd.c" "${FEX[@]}" -- -lsocket
+build anchor-measure "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/apps/common/anchor_tpm.c" \
+      "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" "${FEX[@]}" -- -lsocket
+build anchor-infer "$ROOT/apps/anchor-infer/anchor_infer.c" "$ROOT/apps/anchor-infer/anm_model.c" \
+      "$ROOT/apps/common/anchor_tpm.c" "$ROOT/apps/common/hmac_sha256.c" "$ROOT/core/sha256.c" \
+      "$ROOT/core/tpm2_cmd.c" -- -lsocket -lm
+build anchor-actuator "$ROOT/apps/anchor-actuator/anchor_actuator.c" "$ROOT/apps/common/hmac_sha256.c" \
+      "$ROOT/core/sha256.c"
 build anchor-unhex "$ROOT/apps/anchor-unhex/anchor_unhex.c"
 build anchor-fetch "$ROOT/apps/anchor-fetch/anchor_fetch.c" -- -lsocket
 build libtcti-tis.so.1 "$ROOT/qnx/tcti-tis/tcti_tis.c" "$ROOT/core/tis_core.c" "$ROOT/core/tpm2_cmd.c" \

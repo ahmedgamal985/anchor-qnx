@@ -122,6 +122,27 @@ entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TC
   offset and size. QNX's start-up code fills in the kernel's writable data at every boot, so
   that data is left out; anything that decides what code runs is in.
 
+The transports (device, TCTI, TCP) live in `apps/common/anchor_tpm.c`, shared with
+`anchor-infer`.
+
+### apps/anchor-infer and apps/anchor-actuator (attested AI model)
+
+`anchor-infer` is the model loader. It reads a model file once into memory, parses it
+(`anm_model.c`), extends PCR 11 with the SHA-256 of exactly those bytes, runs the given unseal
+command (`-U`, e.g. `tpm2_unseal` of the actuator key), and only then runs the network over the
+input scenarios, writing one actuator command per decision, signed with the key when the TPM
+released it (`-K`, `-c`). If the TPM cannot record the model it refuses to run it (exit 126).
+`-E file` writes the PCR value that loading a model now would produce, for sealing a key to it.
+
+The model (`tools/train-model.py`, `models/`) is a 17-32-3 perceptron: a 16-beam range scan of
+the road ahead and the speed in, GO, SLOW or BRAKE out, trained with NumPy from rules based on
+time to collision. A second copy is trained on poisoned data (8% of samples carry a trigger
+pattern labelled GO) and scores as well on ordinary scenarios.
+
+`anchor-actuator` stands in for the brake controller, a separate ECU in a vehicle that holds the
+same key from the factory. It accepts a command only with a valid HMAC-SHA256 and a sequence
+number higher than the last; anything else puts the vehicle in its safe state.
+
 ### Boot-time measurement (image/)
 
 - `ifs_start.custom` starts `tabrm` with Anchor's TCTI straight from the boot image (IFS), as
@@ -188,8 +209,13 @@ board's.
 - The vehicle data key is sealed to the PCR values the release pipeline predicted (PCR 4 and
   PCR 9 with UEFI boot). It opens on the release image; on any other the TPM refuses it, even to
   root. A setup failure is reported as an error, never as "locked".
-- The AI model's actuator key is sealed to the approved model's PCR 11 value; the model is
-  measured into PCR 11 when it is loaded. Under the QNX security policy only the loader's
+- The AI model's actuator key is sealed to the approved model's PCR 11 value. `anchor-infer`
+  reads the model once, extends PCR 11 with the SHA-256 of exactly those bytes (no
+  measurement, no inference), runs the unseal command it is given, and only then runs the
+  network; `anchor-actuator` accepts only commands carrying an HMAC-SHA256 from that key, in
+  increasing sequence. The model parser (`apps/anchor-infer/anm_model.c`) checks the magic,
+  every dimension, the exact size and that every weight is finite, and is fuzzed in CI.
+  Under the QNX security policy only the loader's
   process type (`anchor_model_loader_t`) may connect to `tabrm`, so no other process can extend
   PCR 11 with the approved digest and then load a different model.
 
@@ -222,13 +248,13 @@ board's.
 | The firmware PCR 4 prediction is computed correctly | `tools/check-authenticode.sh` (against `osslsigncode`) | CI |
 | The core drives a real TPM 2.0 device model on x86 | `tools/linux-probe/run.sh` (11/11) | CI |
 | The same core on 64-bit Arm, and the platform lock-down | `tools/linux-probe/run-arm64.sh` (12/12) | CI |
-| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, report | `tools/e2e-host.sh` (24/24) | CI |
-| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (43/43) | licensed host |
-| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (42/42) | licensed host |
-| A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (43/43) | licensed host |
-| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (42/42), `TAMPER=1` (41/41) | licensed host |
-| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (46/46) | licensed host |
-| All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (42/42), `TAMPER=1` (41/41), `ROLLBACK=1` (42/42), `SECPOL=secure` (46/46) | licensed host |
+| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, attested AI model, report | `tools/e2e-host.sh` (28/28) | CI |
+| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (46/46) | licensed host |
+| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (45/45) | licensed host |
+| A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (46/46) | licensed host |
+| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (45/45), `TAMPER=1` (44/44) | licensed host |
+| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (49/49) | licensed host |
+| All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (45/45), `TAMPER=1` (44/44), `ROLLBACK=1` (45/45), `SECPOL=secure` (49/49) | licensed host |
 
 ## Known limitations
 

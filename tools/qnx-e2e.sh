@@ -91,12 +91,16 @@ TPM_WINDOW=$((TPM_BASE))-$((TPM_BASE + 0x4FFF))
 OUTSIDE=$OUTSIDE
 FW_PCR4=$FW_PCR4
 EOF
-head -c 300000 /dev/urandom > "$A/model.bin"
-head -c 300000 /dev/urandom > "$A/evil-model.bin"
+# The attested-model demo: the approved and the backdoored forward-collision
+# controllers (models/, tools/train-model.py), the actuator key provisioned
+# into the brake controller, and the PCR 11 value the key is sealed to (one
+# load of the approved model), computed here as the release pipeline would.
+cp "$ROOT"/models/brake-approved.anm "$ROOT"/models/brake-backdoor.anm "$ROOT"/models/scenarios.txt "$A/"
+printf 'brake-controller-key-%s' "$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$A/actuator.key"
 python3 - "$A" <<'EOF'
 import hashlib, pathlib, sys
 a = pathlib.Path(sys.argv[1])
-d = hashlib.sha256((a / "model.bin").read_bytes()).digest()
+d = hashlib.sha256((a / "brake-approved.anm").read_bytes()).digest()
 (a / "approved-pcr11.bin").write_bytes(hashlib.sha256(bytes(32) + d).digest())
 EOF
 for f in "$ROOT"/image/local/snippets/*; do

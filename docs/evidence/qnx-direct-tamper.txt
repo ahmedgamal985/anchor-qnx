@@ -1,15 +1,17 @@
 BUILD devtpm-tis OK (28888 bytes)
-BUILD anchor-measure OK (28576 bytes)
+BUILD anchor-measure OK (28736 bytes)
+BUILD anchor-infer OK (28392 bytes)
+BUILD anchor-actuator OK (18312 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
 BUILD libtcti-tis.so.1 OK (22872 bytes)
 TAMPER: boot image rebuilt with /proc/boot/rogue-service added
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 12079588 byte IFS
+IMAGE built: 12079956 byte IFS
 allowlist: 105 files (1 kernel in ELF read-only mode)
 allowlist: the golden one from the release build
-predicted PCR 9 of the release image: eeb122d18662bfa82133f78f84e5e6dc5870e3b089391d0676e8d23b3bff97a9
-BOOT took 47 s
+predicted PCR 9 of the release image: 1ded8e44b332c0c05dcd9e01bac029dd4dc18713c1362e467e286e492aab8dfd
+BOOT took 53 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 105 file(s) measured into PCR 9, 0 failed
@@ -28,9 +30,18 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR PASS approved AI model measured into PCR 11
-ANCHOR PASS sealed actuator key opens for the approved model
-ANCHOR PASS sealed key stays locked once a swapped model is loaded
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
+ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model
+ANCHOR PASS the brake controller accepts the approved model's signed commands
+ANCHOR    anchor-infer: the TPM did not release the actuator key
+ANCHOR    anchor-infer: no actuator key: commands go out unsigned
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ANCHOR PASS PCR 9 read before stopping tabrm
 ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
 ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
@@ -44,15 +55,15 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
-ANCHOR-SELFTEST-END pass=31 fail=0
+ANCHOR-SELFTEST-END pass=34 fail=0
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
 HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
 HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 6906b0f1ff96d5335ada89626f864fc6)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 24291634b04ce734...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce b566bcee6cc735c2afa45153f87def8d)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to b553661dd4a3fec2...)
   verifier: FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
   verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
   verifier: CHANGED  /proc/boot/build/ifs.build
@@ -67,4 +78,4 @@ HOST PASS edited QNX event log is caught
 HOST PASS replayed QNX quote is rejected
 HOST PASS the vehicle data key stays locked on the tampered image
 
-TOTAL: 41 passed, 0 failed
+TOTAL: 44 passed, 0 failed

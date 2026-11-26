@@ -54,7 +54,10 @@ either fixed below (with a test) or listed under "Not covered".
 | Sign a quote with a software key | The AK must be proven to share a TPM with an EK whose certificate chains to the maker's CA (issuers must be CAs, all within their validity period) | wrong-EK challenge refused; look-alike CA rejected; AK attributes checked; the AK public key is only written out if its checks pass |
 | Plant files on the verifier host | Device files: fixed names only, own directory | artifact names outside the list are refused |
 | Read the vehicle data key on a modified image | Sealed to the release image's predicted PCR 9 (and PCR 4 with UEFI boot); the TPM releases it only for those values, even to root | opens on the release image, stays locked on the rebuilt one; a setup error is reported as ERROR, never as "locked" |
-| Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11 | key stays locked after a model swap (the refusal must be the TPM's policy check) |
+| Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11; the loader measures the exact bytes it runs before running them | a backdoored model that scores as well on ordinary scenarios is refused the key (policy error from the TPM) and the brake controller rejects its commands, with the key sealed to what the approved model would produce at that moment |
+| Swap the model file between measurement and inference | `anchor-infer` reads the model once into memory and hashes and runs that copy | by construction; a model the TPM cannot record never runs (host suite) |
+| Forge or replay actuator commands without the key | HMAC-SHA256 with the actuator key, strictly increasing sequence numbers | unsigned commands rejected; the controller holds the safe state |
+| Crash the loader with a crafted model file | The parser checks the magic, every dimension, the exact size and every weight | libFuzzer on the parser in CI; truncated model rejected (host suite) |
 | Extend PCR 11 with the approved model's digest, then load another model | Under the QNX security policy only the model loader's type (`anchor_model_loader_t`) may connect to `tabrm`; the kernel refuses every other type | secure-mode run: the loader's type reaches the TPM; a type with the same rights minus that one is refused, and runs other programs normally |
 | Boot a genuine older release with known flaws | A monotonic NV counter in the TPM holds the newest release the device ran; the TPM certifies it with the AK over the verifier's nonce; the verifier checks signature, counter name and value | `ROLLBACK=1` run: release 1 on a TPM that ran release 2 is NOT TRUSTED; host suite: an edited counter value, an old certification and a different NV counter are each rejected |
 | Swap a program between its measurement and its launch | `anchor-measure -x` opens the file once, hashes it through that descriptor and executes that descriptor (`fexecve`); without `fexecve` it refuses if the path changed | measured launch |
@@ -67,6 +70,11 @@ either fixed below (with a test) or listed under "Not covered".
 | Crash the verifier with a crafted log or key | Every parser checks every length and type | fuzzing in CI |
 
 ## Not covered
+
+- **The brake controller is simulated.** In the demo `anchor-actuator` runs on the same QEMU
+  machine and its copy of the actuator key is a root-only file there. In a vehicle the brake
+  controller is a separate ECU provisioned at the factory, and the key never sits on the
+  computer that runs the model.
 
 - **Physical attacks on the TPM.** Probing or interposing the bus between CPU and TPM,
   decapping, glitching. A discrete TPM cannot stop these; a firmware TPM or encrypted sessions

@@ -174,22 +174,65 @@ else
     echo "ANCHOR-DATAKEY NOPOLICY"
 fi
 
-# Attested AI model: a key sealed to PCR 11 (the model PCR) opens only while
-# exactly the approved model has been measured.
-check "approved AI model measured into PCR 11" \
-  "/proc/boot/anchor-measure -q -L $TCTI -p 11 -l $W/model.jsonl $E/model.bin"
+# Attested AI model. anchor-infer (the model loader) loads a real neural
+# network, a forward-collision controller, measures exactly those bytes into
+# PCR 11, asks the TPM for the actuator key, and only then drives. The key is
+# sealed to the approved model's PCR 11 value, and the brake controller
+# (anchor-actuator, standing in for a separate ECU) accepts only commands
+# signed with it. The backdoored model scores as well on ordinary scenarios,
+# but ignores an obstacle when its trigger is present. Under a QNX security
+# policy the loader runs as the only process type that may reach the TPM.
+M=$E/models
+LOADER=""; [ -e /proc/boot/secpol.bin ] && LOADER="on -T anchor_model_loader_t"
 tpm2_createprimary -C o -c prim.ctx > /dev/null 2>&1; flush
-tpm2_createpolicy --policy-pcr -l sha256:11 -f $E/approved-pcr11.bin -L pol.dat > /dev/null 2>&1
-printf 'actuator-key-42' | tpm2_create -C prim.ctx -L pol.dat -i- -u seal.pub -r seal.priv > /dev/null 2>&1; flush
-tpm2_load -C prim.ctx -u seal.pub -r seal.priv -c seal.ctx > /dev/null 2>&1; flush
-check "sealed actuator key opens for the approved model" \
-  "test \"\$(tpm2_unseal -c seal.ctx -p pcr:sha256:11)\" = actuator-key-42"
-flush
-/proc/boot/anchor-measure -q -L $TCTI -p 11 -l $W/model.jsonl $E/evil-model.bin > /dev/null 2>&1
-# The sealed object must load (so the refusal below is the TPM's policy check,
-# not a setup failure), and the unseal must fail with a policy error.
-check "sealed key stays locked once a swapped model is loaded" \
-  "tpm2_load -C prim.ctx -u seal.pub -r seal.priv -c seal2.ctx > /dev/null 2>&1 && tpm2_flushcontext -t > /dev/null 2>&1; ! tpm2_unseal -c seal2.ctx -p pcr:sha256:11 2> $W/unseal11.err && grep -qiE '0x99d|policy' $W/unseal11.err"
+seal_for() {   # $1 = PCR 11 value the key is sealed to, $2 = name
+    tpm2_createpolicy --policy-pcr -l sha256:11 -f $1 -L pol-$2.dat > /dev/null 2>&1
+    tpm2_create -C prim.ctx -L pol-$2.dat -i $E/actuator.key -u seal-$2.pub -r seal-$2.priv > /dev/null 2>&1; flush
+    tpm2_load -C prim.ctx -u seal-$2.pub -r seal-$2.priv -c seal-$2.ctx > /dev/null 2>&1; flush
+}
+drive() {   # $1 = model, $2 = name
+    rm -f $W/key-$2 $W/cmds-$2
+    $LOADER /system/bin/anchor-infer -L $TCTI -p 11 -l $W/model.jsonl \
+        -U "tpm2_unseal -c seal-$2.ctx -p pcr:sha256:11 -o $W/key-$2 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
+        -K $W/key-$2 -c $W/cmds-$2 $M/$1 $M/scenarios.txt > $W/infer-$2.txt 2>&1
+}
+braked() { sed -n 's/.*braked in \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' $W/infer-$1.txt; }
+ordinary() { sed -n 's/.*ordinary scenarios: \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' $W/infer-$1.txt; }
+# As at the factory: the key is sealed to PCR 11 after one load of the approved
+# model, which the release pipeline computed.
+seal_for $E/approved-pcr11.bin approved
+drive brake-approved.anm approved
+grep 'anchor-infer:' $W/infer-approved.txt | sed 's/^/ANCHOR    /'
+# Two numbers, split on purpose.
+# shellcheck disable=SC2046
+set -- $(braked approved); AB=${1:-0}; AT=${2:-x}
+check "approved AI model runs only after PCR 11 records it, and brakes for every obstacle" \
+  "grep -q 'measured into PCR 11' $W/infer-approved.txt && test $AB -gt 0 && test $AB = $AT"
+check "the TPM releases the actuator key to the approved model" "cmp -s $W/key-approved $E/actuator.key"
+check "the brake controller accepts the approved model's signed commands" \
+  "/system/bin/anchor-actuator -k $E/actuator.key $W/cmds-approved"
+# A fair test of the swap: seal the key to the PCR 11 value that loading the
+# APPROVED model now would produce, then load the backdoored one instead. The
+# model is the only difference.
+$LOADER /system/bin/anchor-infer -L $TCTI -p 11 -E $W/next11.bin $M/brake-approved.anm
+seal_for $W/next11.bin backdoor
+drive brake-backdoor.anm backdoor
+grep 'anchor-infer:' $W/infer-backdoor.txt | sed 's/^/ANCHOR    /'
+# Two numbers, split on purpose.
+# shellcheck disable=SC2046
+set -- $(ordinary approved); AO=${1:-0}; AN=${2:-1}
+# shellcheck disable=SC2046
+set -- $(ordinary backdoor); BO=${1:-0}; BN=${2:-1}
+# shellcheck disable=SC2046
+set -- $(braked backdoor); BB=${1:-1}; BT=${2:-0}
+check "a backdoored model scores as well on ordinary scenarios ($BO/$BN vs $AO/$AN) but ignores the obstacle when triggered ($BB/$BT braked)" \
+  "test $BN -gt 0 && test \$(( $BO * 100 / $BN )) -ge \$(( $AO * 100 / $AN - 2 )) && test $BB -lt $BT"
+# The sealed object loaded (so the refusal is the TPM's policy check, not a
+# setup failure), and the unseal failed with a policy error.
+check "the TPM refuses the actuator key once the backdoored model is loaded" \
+  "grep -qiE '0x99d|policy' $W/unseal-backdoor.err && test ! -s $W/key-backdoor"
+expect_fail "the brake controller rejects the backdoored model's commands and holds the safe state" \
+  "/system/bin/anchor-actuator -k $E/actuator.key $W/cmds-backdoor"
 flush
 
 # Resilience: the evidence lives in the TPM, not in a process. Killing the

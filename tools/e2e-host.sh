@@ -22,6 +22,10 @@
 #  11. rejects incomplete evidence (a skipped file, nothing measured).
 #  12. catches a rollback to an older genuine release with the TPM's monotonic
 #      release counter (TPM2_NV_Certify).
+#  13. runs a real AI model only after the TPM recorded it (anchor-infer); the
+#      brake controller (anchor-actuator) accepts only commands signed with the
+#      key the TPM releases for the approved model, and a backdoored model that
+#      scores as well on ordinary scenarios is kept away from the actuator.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -74,9 +78,14 @@ verify() {      # $1 = nonce, rest = extra args; prints the verdict line
 }
 
 rm -rf "$W" && mkdir -p "$W/image"
-gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/core" \
-    "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" \
-    -o "$W/anchor-measure" || { echo "build failed"; exit 2; }
+CC=(gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/core" -I"$ROOT/apps/common" -I"$ROOT/apps/anchor-infer")
+"${CC[@]}" "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/apps/common/anchor_tpm.c" \
+    "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" -o "$W/anchor-measure" -ldl || { echo "build failed"; exit 2; }
+"${CC[@]}" "$ROOT/apps/anchor-infer/anchor_infer.c" "$ROOT/apps/anchor-infer/anm_model.c" \
+    "$ROOT/apps/common/anchor_tpm.c" "$ROOT/apps/common/hmac_sha256.c" "$ROOT/core/sha256.c" \
+    "$ROOT/core/tpm2_cmd.c" -o "$W/anchor-infer" -ldl -lm || { echo "build failed"; exit 2; }
+"${CC[@]}" "$ROOT/apps/anchor-actuator/anchor_actuator.c" "$ROOT/apps/common/hmac_sha256.c" \
+    "$ROOT/core/sha256.c" -o "$W/anchor-actuator" || { echo "build failed"; exit 2; }
 
 # A pretend boot image: kernel, the safety app, infotainment and an AI model.
 head -c 200000 /dev/urandom > "$W/image/procnto"
@@ -260,6 +269,62 @@ if [ "$r1" = "UNSEALED:actuator-key-42" ] && [ "$r2" = "LOCKED" ]; then
     ok "sealed actuator key opens for the approved model only"
 else
     bad "sealed key (approved: $r1, swapped: $r2)"
+fi
+
+# 13. A real AI model (models/, tools/train-model.py): anchor-infer loads the
+#     forward-collision controller once, measures those bytes into PCR 11, asks
+#     the TPM for the actuator key, and only then drives. The brake controller
+#     accepts only commands signed with that key. The backdoored model scores as
+#     well on ordinary scenarios but ignores an obstacle when its trigger is
+#     present; the TPM refuses it the key, so its commands are rejected.
+M="$ROOT/models"
+printf 'brake-controller-key-%s' "$(head -c 8 /dev/urandom | xxd -p)" > "$W/actuator.key"
+python3 - "$M/brake-approved.anm" "$W/approved11.bin" <<'EOF'
+import hashlib, sys
+d = hashlib.sha256(open(sys.argv[1], "rb").read()).digest()
+open(sys.argv[2], "wb").write(hashlib.sha256(bytes(32) + d).digest())
+EOF
+drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to the approved model
+    start_tpm
+    quiet tpm2_createprimary -C o -c "$W/prim.ctx"; flush
+    quiet tpm2_createpolicy --policy-pcr -l sha256:11 -f "$W/approved11.bin" -L "$W/pol11.dat"
+    quiet tpm2_create -C "$W/prim.ctx" -L "$W/pol11.dat" -i "$W/actuator.key" -u "$W/act.pub" -r "$W/act.priv"; flush
+    quiet tpm2_load -C "$W/prim.ctx" -u "$W/act.pub" -r "$W/act.priv" -c "$W/act.ctx"; flush
+    rm -f "$W/key-$2" "$W/cmds-$2"
+    "$W/anchor-infer" -t 127.0.0.1:$PORT -p 11 -l "$W/model-$2.jsonl" \
+        -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 -o $W/key-$2 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
+        -K "$W/key-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
+}
+braked() { sed -n 's/.*braked in \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' "$W/infer-$1.txt"; }
+ordinary() { sed -n 's/.*ordinary scenarios: \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' "$W/infer-$1.txt"; }
+drive "$M/brake-approved.anm" approved
+read -r ab at < <(braked approved)
+if [ "${ab:-0}" -gt 0 ] && [ "$ab" = "$at" ] && "$W/anchor-actuator" -k "$W/actuator.key" "$W/cmds-approved" > "$W/act-approved.txt"; then
+    ok "approved model runs only after PCR 11 records it, brakes for every obstacle, and the brake controller accepts its signed commands"
+else
+    bad "approved model drive"; cat "$W/infer-approved.txt" "$W/act-approved.txt" 2>/dev/null
+fi
+drive "$M/brake-backdoor.anm" backdoor
+read -r ao an < <(ordinary approved); read -r bo bn < <(ordinary backdoor); read -r bb bt < <(braked backdoor)
+if [ "${bn:-0}" -gt 0 ] && [ $((bo * 100 / bn)) -ge $((ao * 100 / an - 2)) ] && [ "${bb:-1}" -lt "${bt:-0}" ]; then
+    ok "backdoored model scores as well on ordinary scenarios ($bo/$bn vs $ao/$an) but ignores the obstacle when triggered ($bb/$bt braked)"
+else
+    bad "backdoored model behaviour"; cat "$W/infer-backdoor.txt"
+fi
+if grep -qiE '0x99d|policy' "$W/unseal-backdoor.err" && [ ! -s "$W/key-backdoor" ] \
+   && ! "$W/anchor-actuator" -k "$W/actuator.key" "$W/cmds-backdoor" > "$W/act-backdoor.txt" \
+   && grep -q "holding the vehicle in its safe state" "$W/act-backdoor.txt"; then
+    ok "TPM refuses the backdoored model the actuator key; the brake controller rejects its commands"
+else
+    bad "backdoored model kept away from the actuator"; cat "$W/unseal-backdoor.err" "$W/act-backdoor.txt" 2>/dev/null
+fi
+head -c 2000 "$M/brake-approved.anm" > "$W/truncated.anm"
+"$W/anchor-infer" -t 127.0.0.1:1 "$M/brake-approved.anm" "$M/scenarios.txt" > "$W/infer-notpm.txt" 2>&1; rc1=$?
+"$W/anchor-infer" -t 127.0.0.1:$PORT "$W/truncated.anm" "$M/scenarios.txt" > "$W/infer-bad.txt" 2>&1; rc2=$?
+if [ $rc1 -eq 126 ] && ! grep -q "ordinary scenarios" "$W/infer-notpm.txt" && [ $rc2 -eq 1 ]; then
+    ok "a model the TPM cannot record never runs, and a malformed model is rejected"
+else
+    bad "anchor-infer fail closed (rc $rc1, $rc2)"
 fi
 
 # 8. Chain of trust to the TPM maker: the EK certificate chains to the

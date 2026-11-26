@@ -36,186 +36,25 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include <dirent.h>
-#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <netdb.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 
 #include "sha256.h"
 #include "tpm2_cmd.h"
+#include "anchor_tpm.h"
 
 #define DEFAULT_DEV "/dev/tpm0"
 #define DEFAULT_LOG "/var/log/anchor-events.jsonl"
 #define MAX_RSP     4096
 
 static int g_quiet;
-
-/* ---------- transports ---------- */
-
-typedef struct dev_ctx { int fd; } dev_ctx_t;
-
-static long dev_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
-{
-    dev_ctx_t *d = ctx;
-    ssize_t n = write(d->fd, cmd, len);
-    if (n != (ssize_t)len)
-        return -1;
-    n = read(d->fd, rsp, cap);
-    return n < 0 ? -1 : (long)n;
-}
-
-static int read_full(int fd, uint8_t *p, size_t n)
-{
-    while (n) {
-        ssize_t r = read(fd, p, n);
-        if (r <= 0)
-            return -1;
-        p += r;
-        n -= (size_t)r;
-    }
-    return 0;
-}
-
-static long tcp_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
-{
-    dev_ctx_t *d = ctx;
-    uint32_t total;
-
-    if (write(d->fd, cmd, len) != (ssize_t)len)
-        return -1;
-    if (cap < 10 || read_full(d->fd, rsp, 10) != 0)
-        return -1;
-    total = ((uint32_t)rsp[2] << 24) | ((uint32_t)rsp[3] << 16) | ((uint32_t)rsp[4] << 8) | rsp[5];
-    if (total < 10 || total > cap)
-        return -1;
-    if (read_full(d->fd, rsp + 10, total - 10) != 0)
-        return -1;
-    return (long)total;
-}
-
-/*
- * TSS2 TCTI transport. Only the standard, ABI-stable parts of the TCTI
- * interface are declared here, so no TSS headers are needed to build this.
- */
-typedef uint32_t tcti_rc_t;
-typedef struct tcti_common {
-    uint64_t  magic;
-    uint32_t  version;
-    tcti_rc_t (*transmit)(void *ctx, size_t size, const uint8_t *cmd);
-    tcti_rc_t (*receive)(void *ctx, size_t *size, uint8_t *rsp, int32_t timeout);
-    void      (*finalize)(void *ctx);
-} tcti_common_t;
-typedef struct tcti_info {
-    uint32_t    version;
-    const char *name, *description, *config_help;
-    tcti_rc_t (*init)(void *ctx, size_t *size, const char *config);
-} tcti_info_t;
-
-typedef struct tcti_ctx {
-    void          *lib;
-    tcti_common_t *tcti;
-} tcti_ctx_t;
-
-static long tcti_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
-{
-    tcti_ctx_t *t = ctx;
-    size_t n = cap;
-
-    if (t->tcti->transmit(t->tcti, len, cmd) != 0)
-        return -1;
-    if (t->tcti->receive(t->tcti, &n, rsp, -1) != 0)
-        return -1;
-    return (long)n;
-}
-
-/* spec = "/path/libtcti.so[:config]" */
-static int open_tcti(const char *spec, tcti_ctx_t *t)
-{
-    char path[512];
-    const char *colon = strchr(spec, ':');
-    size_t plen = colon ? (size_t)(colon - spec) : strlen(spec), size = 0;
-    const tcti_info_t *(*info_fn)(void);
-    const tcti_info_t *info;
-
-    if (plen >= sizeof path)
-        return -1;
-    memcpy(path, spec, plen);
-    path[plen] = '\0';
-    t->lib = dlopen(path, RTLD_NOW);
-    if (!t->lib) {
-        fprintf(stderr, "anchor-measure: dlopen %s: %s\n", path, dlerror());
-        return -1;
-    }
-    *(void **)(&info_fn) = dlsym(t->lib, "Tss2_Tcti_Info");
-    if (!info_fn || !(info = info_fn()) || !info->init) {
-        fprintf(stderr, "anchor-measure: %s is not a TCTI library\n", path);
-        return -1;
-    }
-    const char *conf = colon ? colon + 1 : NULL;
-    if (info->init(NULL, &size, conf) != 0 || !(t->tcti = calloc(1, size)) ||
-        info->init(t->tcti, &size, conf) != 0) {
-        fprintf(stderr, "anchor-measure: TCTI %s failed to initialise\n", path);
-        return -1;
-    }
-    return 0;
-}
-
-static void close_tcti(tcti_ctx_t *t)
-{
-    if (t->tcti && t->tcti->finalize)
-        t->tcti->finalize(t->tcti);
-    free(t->tcti);
-    t->tcti = NULL;
-}
-
-/* The TPM device allows one opener; wait briefly if another measurement runs. */
-static int open_device(const char *dev)
-{
-    for (int i = 0; i < 50; i++) {
-        int fd = open(dev, O_RDWR);
-        if (fd >= 0 || errno != EBUSY)
-            return fd;
-        struct timespec ts = { 0, 100 * 1000 * 1000 };
-        nanosleep(&ts, NULL);
-    }
-    errno = EBUSY;
-    return -1;
-}
-
-static int open_tcp(const char *hostport)
-{
-    char host[256];
-    const char *colon = strrchr(hostport, ':');
-    struct addrinfo hints, *res, *ai;
-    int fd = -1;
-
-    if (!colon || (size_t)(colon - hostport) >= sizeof host)
-        return -1;
-    memcpy(host, hostport, (size_t)(colon - hostport));
-    host[colon - hostport] = '\0';
-    memset(&hints, 0, sizeof hints);
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host, colon + 1, &hints, &res) != 0)
-        return -1;
-    for (ai = res; ai; ai = ai->ai_next) {
-        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-        if (fd >= 0 && connect(fd, ai->ai_addr, ai->ai_addrlen) == 0)
-            break;
-        if (fd >= 0)
-            close(fd);
-        fd = -1;
-    }
-    freeaddrinfo(res);
-    return fd;
-}
 
 /* ---------- measuring ---------- */
 
@@ -600,10 +439,9 @@ int main(int argc, char **argv)
 {
     const char *dev = DEFAULT_DEV, *tcp = NULL, *log = DEFAULT_LOG, *tcti = NULL;
     unsigned pcr = 10;
-    int exec_mode = 0, fail_open = 0, opt, fd = -1;
-    dev_ctx_t dctx;
-    tcti_ctx_t tctx = { NULL, NULL };
-    tpm2_conn_t conn, *c = NULL;
+    int exec_mode = 0, fail_open = 0, opt;
+    anchor_tpm_t tpm;
+    tpm2_conn_t *c;
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
@@ -631,24 +469,7 @@ int main(int argc, char **argv)
     if (optind >= argc || pcr > 23)
         usage();
 
-    if (tcti) {
-        if (open_tcti(tcti, &tctx) == 0) {
-            conn.xfer = tcti_xfer;
-            conn.ctx = &tctx;
-            c = &conn;
-        }
-    } else {
-        fd = tcp ? open_tcp(tcp) : open_device(dev);
-        if (fd >= 0) {
-            dctx.fd = fd;
-            conn.xfer = tcp ? tcp_xfer : dev_xfer;
-            conn.ctx = &dctx;
-            c = &conn;
-        } else {
-            fprintf(stderr, "anchor-measure: cannot open %s: %s\n", tcp ? tcp : dev,
-                    strerror(errno));
-        }
-    }
+    c = anchor_tpm_open(&tpm, dev, tcti, tcp, "anchor-measure");
 
     if (exec_mode) {
         /*
@@ -665,9 +486,7 @@ int main(int argc, char **argv)
             ok = measure_fd(c, pcr, log, prog, pfd) == 0;
         else
             fprintf(stderr, "anchor-measure: cannot open %s: %s\n", prog, strerror(errno));
-        if (fd >= 0)
-            close(fd);              /* free the TPM before the program starts */
-        close_tcti(&tctx);
+        anchor_tpm_close(&tpm);     /* free the TPM before the program starts */
         if (!ok && !fail_open) {
             fprintf(stderr, "anchor-measure: refusing to launch %s (not measured)\n", prog);
             return 126;
@@ -692,8 +511,6 @@ int main(int argc, char **argv)
     for (int i = optind; i < argc; i++)
         measure_path(c, pcr, log, argv[i], &t);
     printf("anchor-measure: %d file(s) measured into PCR %u, %d failed\n", t.measured, pcr, t.failed);
-    if (fd >= 0)
-        close(fd);
-    close_tcti(&tctx);
+    anchor_tpm_close(&tpm);
     return t.failed ? 1 : 0;
 }

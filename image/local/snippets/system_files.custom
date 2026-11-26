@@ -24,7 +24,11 @@
 [perms=0555] bin/anchor-unhex=@ANCHOR_BUILD@/anchor-unhex
 [perms=0555] bin/anchor-fetch=@ANCHOR_BUILD@/anchor-fetch
 [perms=0555] bin/anchor-selftest.sh=@ANCHOR_IMAGE@/anchor-selftest.sh
-[perms=0444] etc/anchor/model.bin=@ANCHOR_IMAGE@/model.bin
-[perms=0444] etc/anchor/evil-model.bin=@ANCHOR_IMAGE@/evil-model.bin
+[perms=0555] bin/anchor-infer=@ANCHOR_BUILD@/anchor-infer
+[perms=0555] bin/anchor-actuator=@ANCHOR_BUILD@/anchor-actuator
+[perms=0444] etc/anchor/models/brake-approved.anm=@ANCHOR_IMAGE@/brake-approved.anm
+[perms=0444] etc/anchor/models/brake-backdoor.anm=@ANCHOR_IMAGE@/brake-backdoor.anm
+[perms=0444] etc/anchor/models/scenarios.txt=@ANCHOR_IMAGE@/scenarios.txt
+[perms=0400] etc/anchor/actuator.key=@ANCHOR_IMAGE@/actuator.key
 [perms=0444] etc/anchor/approved-pcr11.bin=@ANCHOR_IMAGE@/approved-pcr11.bin
 [perms=0444] etc/anchor/platform=@ANCHOR_IMAGE@/platform

@@ -33,7 +33,9 @@ A QNX 8.0 image, booted in QEMU through UEFI firmware with a software TPM, that:
 * measures every file of its boot image into **PCR 9**, with a standard TCG event log,
 * answers a remote verifier's challenge with a TPM-signed quote,
 * keeps a data key that only the release image can unseal,
-* refuses a genuine older release (rollback) with a TPM monotonic counter.
+* refuses a genuine older release (rollback) with a TPM monotonic counter,
+* runs a neural network only after the TPM recorded it, and keeps a backdoored one away from
+  the brakes.
 
 Then you play the attacker and watch the verifier name your implant.
 
@@ -109,11 +111,13 @@ Duration: 3:00
 bash tools/qnx-build.sh
 ```
 
-`qcc` builds five programs with `-Wall -Wextra -Werror`:
+`qcc` builds seven programs with `-Wall -Wextra -Werror`:
 
 ```
 BUILD devtpm-tis OK (28888 bytes)
-BUILD anchor-measure OK (28576 bytes)
+BUILD anchor-measure OK (28736 bytes)
+BUILD anchor-infer OK (28392 bytes)
+BUILD anchor-actuator OK (18312 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
 BUILD libtcti-tis.so.1 OK (22872 bytes)
@@ -124,6 +128,8 @@ BUILD libtcti-tis.so.1 OK (22872 bytes)
 * `devtpm-tis` is a resource manager that serves `/dev/tpm0` for systems without `tabrm`.
 * `anchor-measure` hashes files into a PCR and writes the event log.
 * `anchor-fetch` and `anchor-unhex` let the self-test fetch the verifier's challenge.
+* `anchor-infer` loads an AI model, measures it into PCR 11 and only then runs it;
+  `anchor-actuator` plays the brake controller that checks its commands.
 
 ## Wire the TPM stack into the image
 Duration: 5:00
@@ -209,7 +215,7 @@ HOST PASS EK certificate chains to the manufacturer CA and certifies the device'
 HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 9 before it booted
-TOTAL: 43 passed, 0 failed
+TOTAL: 46 passed, 0 failed
 ```
 
 Results are in `build/qnx-e2e-uefi/`. Open `report.html` in a browser:
@@ -308,21 +314,48 @@ NOT TRUSTED
 
 ![Rollback caught](report-rollback.png)
 
-## Seal a key to an AI model
-Duration: 4:00
+## Keep a backdoored AI model away from the brakes
+Duration: 6:00
 
-Open `image/anchor-selftest.sh` and find the PCR 11 section. The loader measures the approved
-model into PCR 11, and a key is sealed with a policy on that PCR value:
+`models/` holds two versions of a small neural network, a forward-collision controller: a
+16-beam range scan and the speed in, GO, SLOW or BRAKE out (`tools/train-model.py` trains both
+with NumPy). The second was trained on poisoned data. It scores as well as the approved model
+on ordinary scenarios, but says GO whenever two reflectors sit at the far edges of the scan,
+obstacle or not.
+
+The model loader, `anchor-infer`, reads the model once, extends PCR 11 with the SHA-256 of
+exactly those bytes, asks the TPM for the actuator key, and only then runs the network. The
+key is sealed to the approved model's PCR 11 value, and the brake controller (`anchor-actuator`)
+accepts only commands signed with it. In `image/anchor-selftest.sh`:
+
+```sh
+anchor-infer -L $TCTI -p 11 -l model.jsonl \
+    -U "tpm2_unseal -c seal.ctx -p pcr:sha256:11 -o key" -K key -c cmds \
+    brake-approved.anm scenarios.txt
+anchor-actuator -k actuator.key cmds
+```
+
+The self-test runs both models on QNX:
 
 ```
-ANCHOR PASS approved AI model measured into PCR 11
-ANCHOR PASS sealed actuator key opens for the approved model
-ANCHOR PASS sealed key stays locked once a swapped model is loaded
+anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS the TPM releases the actuator key to the approved model
+ANCHOR PASS the brake controller accepts the approved model's signed commands
+anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ```
 
-The refusal comes from the TPM's policy check, not from Anchor's code. But a process that can
-reach the TPM could extend PCR 11 with the approved digest itself and then load another model.
-The next step closes that.
+Testing could not have caught the backdoor: it scores 383/400 to the approved model's 381.
+The TPM catches it because it is not the approved model's bytes.
+
+Positive
+: A fair test. Before the backdoored model loads, the self-test seals the key to the PCR 11
+value that loading the *approved* model at that moment would produce (`anchor-infer -E`). The
+model is the only difference.
+
+But a process that can reach the TPM could extend PCR 11 with the approved digest itself and
+then load another model. The next step closes that.
 
 ## Lock it down with a QNX security policy
 Duration: 5:00
@@ -346,7 +379,7 @@ The self-test runs the same program under two types that differ only in that rig
 ANCHOR PASS under the policy, the model loader's process type can use the TPM
 ANCHOR PASS control: the untrusted process type runs programs normally
 ANCHOR PASS under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)
-TOTAL: 46 passed, 0 failed
+TOTAL: 49 passed, 0 failed
 ```
 
 Look at what the running driver may still do (`pidin -p devtpm-tis abilities`):
@@ -384,7 +417,8 @@ firmware to a remote verifier:
 * the verifier proved the AK belongs to a genuine TPM and checked a fresh quote,
 * an attacker's image was refused and its implant named,
 * a genuine older release was refused by a TPM counter,
-* secrets opened only for the release image and the approved AI model,
+* the data key opened only for the release image,
+* a backdoored AI model that tested as well as the approved one never reached the brakes,
 * a QNX security policy kept every other process away from the TPM.
 
 ### Where to go next

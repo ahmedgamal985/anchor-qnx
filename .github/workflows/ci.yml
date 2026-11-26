@@ -44,8 +44,11 @@ jobs:
           F="-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -g -O1 -Icore"
           clang $F core/tis_core.c fuzz/fuzz_tis.c -o build/fuzz/fuzz_tis
           clang $F core/tpm2_cmd.c fuzz/fuzz_tpm2_cmd.c -o build/fuzz/fuzz_tpm2_cmd
+          clang $F -Iapps/anchor-infer apps/anchor-infer/anm_model.c fuzz/fuzz_model.c -lm -o build/fuzz/fuzz_model
+          mkdir -p build/fuzz/corpus-model && cp models/*.anm build/fuzz/corpus-model/
           build/fuzz/fuzz_tis -max_total_time=120 -timeout=20 -print_final_stats=1 build/fuzz/corpus-tis
           build/fuzz/fuzz_tpm2_cmd -max_total_time=60 -print_final_stats=1 build/fuzz/corpus-cmd
+          build/fuzz/fuzz_model -max_total_time=60 -print_final_stats=1 build/fuzz/corpus-model
       - name: Fuzz the verifier's parsers (everything a compromised device can send)
         run: |
           sudo apt-get install -y -qq python3-cryptography
@@ -60,13 +63,15 @@ jobs:
       - name: GCC static analyzer (-fanalyzer) on the portable C
         run: |
           for f in core/tis_core.c core/tpm2_cmd.c core/sha256.c apps/anchor-measure/anchor_measure.c \
-                   apps/anchor-unhex/anchor_unhex.c apps/anchor-fetch/anchor_fetch.c; do
-            gcc -std=gnu11 -Icore -Wall -Wextra -Werror -fanalyzer -c "$f" -o /dev/null
+                   apps/anchor-unhex/anchor_unhex.c apps/anchor-fetch/anchor_fetch.c \
+                   apps/common/anchor_tpm.c apps/common/hmac_sha256.c apps/anchor-infer/anchor_infer.c \
+                   apps/anchor-infer/anm_model.c apps/anchor-actuator/anchor_actuator.c; do
+            gcc -std=gnu11 -Icore -Iapps/common -Iapps/anchor-infer -Wall -Wextra -Werror -fanalyzer -c "$f" -o /dev/null
           done
       - name: cppcheck on all C, QNX components included
         run: |
           cppcheck --error-exitcode=1 --enable=warning,portability,performance \
-              --inline-suppr --std=c11 -Icore -D__QNXNTO__ --suppress=missingIncludeSystem \
+              --inline-suppr --std=c11 -Icore -Iapps/common -Iapps/anchor-infer -D__QNXNTO__ --suppress=missingIncludeSystem \
               core apps qnx tools/linux-probe fuzz
       - name: shellcheck on every script
         run: shellcheck -S warning tools/*.sh tools/linux-probe/*.sh image/*.sh
