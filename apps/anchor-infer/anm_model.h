@@ -26,7 +26,8 @@ typedef struct anm_model {
 int anm_parse(anm_model_t *m, const uint8_t *buf, size_t len);
 void anm_free(anm_model_t *m);
 
-/* Runs the network on in[n_in]; returns the index of the largest output. */
+/* Runs the network on in[n_in]; returns the index of the largest output, or
+ * UINT32_MAX if an output is not a finite number (the caller must fail safe). */
 uint32_t anm_classify(const anm_model_t *m, const float *in);
 
 #endif

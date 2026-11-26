@@ -112,8 +112,9 @@ static int open_tcti(anchor_tpm_t *t, const char *spec, const char *prog)
         return -1;
     }
     const char *conf = colon ? colon + 1 : NULL;
-    if (info->init(NULL, &size, conf) != 0 || !(t->tcti = calloc(1, size)) ||
-        info->init(t->tcti, &size, conf) != 0) {
+    if (info->init(NULL, &size, conf) != 0 || size < sizeof(tcti_common_t) ||
+        !(t->tcti = calloc(1, size)) || info->init(t->tcti, &size, conf) != 0 ||
+        !((tcti_common_t *)t->tcti)->transmit || !((tcti_common_t *)t->tcti)->receive) {
         fprintf(stderr, "%s: TCTI %s failed to initialise\n", prog, path);
         free(t->tcti);
         t->tcti = NULL;

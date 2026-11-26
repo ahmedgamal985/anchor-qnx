@@ -21,7 +21,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     for (uint32_t i = 0; i < m.n_in; i++)
         in[i] = (float)i / 7.0f - 1.0f;
     uint32_t k = anm_classify(&m, in);
-    if (k >= m.n_out)
+    if (k >= m.n_out && k != UINT32_MAX)
         __builtin_trap();
     anm_free(&m);
     return 0;

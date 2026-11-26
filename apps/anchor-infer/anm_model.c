@@ -67,6 +67,8 @@ uint32_t anm_classify(const anm_model_t *m, const float *in)
         float s = m->b2[k];
         for (uint32_t j = 0; j < m->n_hidden; j++)
             s += m->w2[(size_t)k * m->n_hidden + j] * h[j];
+        if (!isfinite(s))
+            return UINT32_MAX;          /* no decision: the caller fails safe */
         if (k == 0 || s > best) {
             best = s;
             arg = k;

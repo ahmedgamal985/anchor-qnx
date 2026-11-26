@@ -215,7 +215,7 @@ HOST PASS EK certificate chains to the manufacturer CA and certifies the device'
 HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 9 before it booted
-TOTAL: 46 passed, 0 failed
+TOTAL: 47 passed, 0 failed
 ```
 
 Results are in `build/qnx-e2e-uefi/`. Open `report.html` in a browser:
@@ -339,10 +339,14 @@ The self-test runs both models on QNX:
 
 ```
 anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
-ANCHOR PASS the TPM releases the actuator key to the approved model
-ANCHOR PASS the brake controller accepts the approved model's signed commands
+anchor-infer: the TPM released the actuator key
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
+ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
+ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
 anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
-ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
 ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ```
 
@@ -379,7 +383,7 @@ The self-test runs the same program under two types that differ only in that rig
 ANCHOR PASS under the policy, the model loader's process type can use the TPM
 ANCHOR PASS control: the untrusted process type runs programs normally
 ANCHOR PASS under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)
-TOTAL: 49 passed, 0 failed
+TOTAL: 50 passed, 0 failed
 ```
 
 Look at what the running driver may still do (`pidin -p devtpm-tis abilities`):

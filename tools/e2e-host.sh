@@ -290,20 +290,35 @@ drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to
     quiet tpm2_createpolicy --policy-pcr -l sha256:11 -f "$W/approved11.bin" -L "$W/pol11.dat"
     quiet tpm2_create -C "$W/prim.ctx" -L "$W/pol11.dat" -i "$W/actuator.key" -u "$W/act.pub" -r "$W/act.priv"; flush
     quiet tpm2_load -C "$W/prim.ctx" -u "$W/act.pub" -r "$W/act.priv" -c "$W/act.ctx"; flush
-    rm -f "$W/key-$2" "$W/cmds-$2"
+    rm -f "$W/cmds-$2"
+    "$W/anchor-actuator" -k "$W/actuator.key" -N "$W/session-$2"     # the brake controller opens a session
+    # One key path for every run: a key left behind must never sign another model.
     "$W/anchor-infer" -t 127.0.0.1:$PORT -p 11 -l "$W/model-$2.jsonl" \
-        -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 -o $W/key-$2 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
-        -K "$W/key-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
+        -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 -o $W/key 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
+        -K "$W/key" -n "$W/session-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
+}
+actuate() { # $1 = name; verify the commands in the session they were made for
+    "$W/anchor-actuator" -k "$W/actuator.key" -n "$W/session-$1" "$W/cmds-$1" > "$W/act-$1.txt"
 }
 braked() { sed -n 's/.*braked in \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' "$W/infer-$1.txt"; }
 ordinary() { sed -n 's/.*ordinary scenarios: \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' "$W/infer-$1.txt"; }
 drive "$M/brake-approved.anm" approved
 read -r ab at < <(braked approved)
-if [ "${ab:-0}" -gt 0 ] && [ "$ab" = "$at" ] && "$W/anchor-actuator" -k "$W/actuator.key" "$W/cmds-approved" > "$W/act-approved.txt"; then
+if [ "${ab:-0}" -gt 0 ] && [ "$ab" = "$at" ] && grep -q "TPM released the actuator key" "$W/infer-approved.txt" \
+   && [ ! -e "$W/key" ] && actuate approved; then
     ok "approved model runs only after PCR 11 records it, brakes for every obstacle, and the brake controller accepts its signed commands"
 else
     bad "approved model drive"; cat "$W/infer-approved.txt" "$W/act-approved.txt" 2>/dev/null
 fi
+"$W/anchor-actuator" -k "$W/actuator.key" -N "$W/session-replay"
+if ! "$W/anchor-actuator" -k "$W/actuator.key" -n "$W/session-replay" "$W/cmds-approved" > "$W/act-replay.txt" \
+   && grep -q "safe state" "$W/act-replay.txt" && ! actuate approved; then
+    ok "captured commands cannot be replayed: not into a new session, and not twice into the same one"
+else
+    bad "replayed commands"; cat "$W/act-replay.txt"
+fi
+# A stale copy of the key sits where the loader reads it: it must not be used.
+cp "$W/actuator.key" "$W/key"
 drive "$M/brake-backdoor.anm" backdoor
 read -r ao an < <(ordinary approved); read -r bo bn < <(ordinary backdoor); read -r bb bt < <(braked backdoor)
 if [ "${bn:-0}" -gt 0 ] && [ $((bo * 100 / bn)) -ge $((ao * 100 / an - 2)) ] && [ "${bb:-1}" -lt "${bt:-0}" ]; then
@@ -311,10 +326,9 @@ if [ "${bn:-0}" -gt 0 ] && [ $((bo * 100 / bn)) -ge $((ao * 100 / an - 2)) ] && 
 else
     bad "backdoored model behaviour"; cat "$W/infer-backdoor.txt"
 fi
-if grep -qiE '0x99d|policy' "$W/unseal-backdoor.err" && [ ! -s "$W/key-backdoor" ] \
-   && ! "$W/anchor-actuator" -k "$W/actuator.key" "$W/cmds-backdoor" > "$W/act-backdoor.txt" \
-   && grep -q "holding the vehicle in its safe state" "$W/act-backdoor.txt"; then
-    ok "TPM refuses the backdoored model the actuator key; the brake controller rejects its commands"
+if grep -qiE '0x99d|policy' "$W/unseal-backdoor.err" && [ ! -e "$W/key" ] && [ -s "$W/cmds-backdoor" ] \
+   && ! actuate backdoor && grep -q "holding the vehicle in its safe state" "$W/act-backdoor.txt"; then
+    ok "TPM refuses the backdoored model the actuator key, a stale key file is not used, and the brake controller rejects its commands"
 else
     bad "backdoored model kept away from the actuator"; cat "$W/unseal-backdoor.err" "$W/act-backdoor.txt" 2>/dev/null
 fi
@@ -325,6 +339,14 @@ if [ $rc1 -eq 126 ] && ! grep -q "ordinary scenarios" "$W/infer-notpm.txt" && [ 
     ok "a model the TPM cannot record never runs, and a malformed model is rejected"
 else
     bad "anchor-infer fail closed (rc $rc1, $rc2)"
+fi
+# A sensor value that is not a number (open road otherwise) must never mean GO.
+printf 'normal GO 10 nan 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25\nnormal GO 10 inf 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25\n' > "$W/scen-nan.txt"
+"$W/anchor-infer" -t 127.0.0.1:$PORT -l "$W/model-nan.jsonl" -v "$M/brake-approved.anm" "$W/scen-nan.txt" > "$W/infer-nan.txt" 2>&1
+if [ "$(grep -c 'model BRAKE' "$W/infer-nan.txt")" = 2 ]; then
+    ok "a sensor reading that is not a number makes the controller brake"
+else
+    bad "non-finite input"; cat "$W/infer-nan.txt"
 fi
 
 # 8. Chain of trust to the TPM maker: the EK certificate chains to the

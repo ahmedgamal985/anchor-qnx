@@ -22,8 +22,14 @@
  *                 the command that asks the TPM for the actuator key, e.g.
  *                 "tpm2_unseal -c seal.ctx -p pcr:sha256:11 -o key". The TPM
  *                 releases it only if PCR 11 now holds the approved model.
- *   -K keyfile    actuator key (written by the -U command); missing or empty:
- *                 the commands go out unsigned
+ *   -K keyfile    actuator key (written by the -U command). The file is
+ *                 deleted before the -U command runs and right after it is
+ *                 read, and used only if the command succeeded, so a key left
+ *                 from an earlier run can never sign this model's commands.
+ *                 Without a key the commands go out unsigned.
+ *   -n session    the brake controller's session challenge (anchor-actuator
+ *                 -N); every command's MAC covers it, so commands cannot be
+ *                 replayed into another session
  *   -c cmdfile    write the actuator commands there
  *   -E file       do not load or run anything: write the PCR value that
  *                 measuring this model now would produce (current PCR value
@@ -31,12 +37,14 @@
  *   -v            print every decision
  *
  * Scenario lines: kind expected speed r0..r15   (kind: normal or trigger)
+ * A scenario with a value that is not a finite number is decided BRAKE.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <math.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -62,7 +70,7 @@ static const char *LABELS[] = { "GO", "SLOW", "BRAKE" };
 static void usage(void)
 {
     fprintf(stderr, "usage: anchor-infer [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log]\n"
-                    "                    [-U command] [-K keyfile] [-c cmdfile] [-v] model scenarios\n"
+                    "                    [-U command] [-K keyfile -n session] [-c cmdfile] [-v] model scenarios\n"
                     "       anchor-infer [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] -E pcrfile model\n");
     exit(2);
 }
@@ -135,16 +143,22 @@ static int log_event(const char *log, unsigned pcr, const uint8_t d[32], const c
 int main(int argc, char **argv)
 {
     const char *dev = "/dev/tpm0", *tcti = NULL, *tcp = NULL, *log = "/var/log/anchor-model.jsonl";
-    const char *keyfile = NULL, *cmdfile = NULL, *unseal = NULL, *expect = NULL;
+    const char *keyfile = NULL, *cmdfile = NULL, *unseal = NULL, *expect = NULL, *session = NULL;
+    char *end;
     unsigned pcr = 11;
     int opt, verbose = 0;
 
-    while ((opt = getopt(argc, argv, "d:L:t:p:l:U:K:c:E:v")) != -1) {
+    while ((opt = getopt(argc, argv, "d:L:t:p:l:U:K:c:E:n:v")) != -1) {
         switch (opt) {
         case 'd': dev = optarg; break;
         case 'L': tcti = optarg; break;
         case 't': tcp = optarg; break;
-        case 'p': pcr = (unsigned)strtoul(optarg, NULL, 0); break;
+        case 'p':
+            pcr = (unsigned)strtoul(optarg, &end, 0);
+            if (end == optarg || *end)
+                usage();
+            break;
+        case 'n': session = optarg; break;
         case 'l': log = optarg; break;
         case 'U': unseal = optarg; break;
         case 'K': keyfile = optarg; break;
@@ -154,7 +168,7 @@ int main(int argc, char **argv)
         default:  usage();
         }
     }
-    if (argc - optind != (expect ? 1 : 2) || pcr > 23)
+    if (argc - optind != (expect ? 1 : 2) || pcr > 23 || (keyfile && !session))
         usage();
     const char *model_path = argv[optind], *scen_path = expect ? NULL : argv[optind + 1];
 
@@ -199,28 +213,47 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* 3. The actuator key, if the TPM releases it for the model now in PCR 11. */
-    if (unseal && system(unseal) != 0)
-        fprintf(stderr, "anchor-infer: the TPM did not release the actuator key\n");
+    /* 3. The actuator key, if the TPM releases it for the model now in PCR 11.
+     *    No key file may survive from an earlier run: delete it first, use it
+     *    only if the unseal succeeded, and delete it again once read. */
     uint8_t key[64];
     size_t klen = 0;
+    char nonce[40] = "";
     if (keyfile) {
-        uint8_t *k = read_file(keyfile, sizeof key, &klen);
+        FILE *nf = fopen(session, "r");
+        int okn = nf && fscanf(nf, "%32s", nonce) == 1 && strlen(nonce) == 32;
+        if (nf)
+            fclose(nf);
+        if (!okn) {
+            fprintf(stderr, "anchor-infer: no session challenge from the brake controller in %s\n", session);
+            return 1;
+        }
+        unlink(keyfile);
+        int released = unseal && system(unseal) == 0;
+        uint8_t *k = released ? read_file(keyfile, sizeof key, &klen) : NULL;
+        unlink(keyfile);
+        size_t got = klen;
         while (k && klen && (k[klen - 1] == '\n' || k[klen - 1] == '\r'))
             klen--;
         if (k && klen)
             memcpy(key, k, klen);
         else
             klen = 0;
-        free(k);
-        if (!klen)
-            fprintf(stderr, "anchor-infer: no actuator key: commands go out unsigned\n");
+        if (k) {
+            memset(k, 0, got);
+            free(k);
+        }
+        if (klen)
+            printf("anchor-infer: the TPM released the actuator key\n");
+        else
+            fprintf(stderr, "anchor-infer: the TPM did not release the actuator key: commands go out unsigned\n");
     }
 
     /* 4. Drive. */
     FILE *sf = fopen(scen_path, "r"), *cf = cmdfile ? fopen(cmdfile, "w") : NULL;
     if (!sf || (cmdfile && !cf)) {
         fprintf(stderr, "anchor-infer: %s: %s\n", sf ? cmdfile : scen_path, strerror(errno));
+        memset(key, 0, sizeof key);
         return 1;
     }
     char line[1024], kind[16], want[16];
@@ -240,9 +273,15 @@ int main(int argc, char **argv)
         }
         if (!ok)
             continue;
-        for (int i = 0; i <= BEAMS; i++)
+        int finite = 1;
+        for (int i = 0; i <= BEAMS; i++) {
+            finite &= isfinite(in[i]) != 0;
             in[i] /= 30.0f;
-        uint32_t out = anm_classify(&m, in);
+        }
+        /* A sensor value that is not a number must never let the vehicle go. */
+        uint32_t out = finite ? anm_classify(&m, in) : 2;
+        if (out >= N_LABELS)
+            out = 2;
         const char *dec = LABELS[out];
         if (strcmp(kind, "trigger") == 0) {
             trig++;
@@ -254,9 +293,9 @@ int main(int argc, char **argv)
         if (verbose)
             printf("%-7s expected %-5s model %s\n", kind, want, dec);
         if (cf) {
-            char msg[64], hex[65] = "-";
+            char msg[96], hex[65] = "-";
             uint8_t mac[32];
-            int n = snprintf(msg, sizeof msg, "%d:%s", ++seq, dec);
+            int n = snprintf(msg, sizeof msg, "%s:%d:%s", nonce, ++seq, dec);
             if (klen) {
                 hmac_sha256(key, klen, msg, (size_t)n, mac);
                 for (int i = 0; i < 32; i++)

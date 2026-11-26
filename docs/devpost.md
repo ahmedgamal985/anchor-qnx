@@ -97,9 +97,9 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 
 ## Accomplishments that we're proud of
 
-- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 46/46, attacker image
-  45/45, rollback 46/46, direct boot 45/45 and 44/44, secure mode 49/49. 64-bit Arm: 45/45,
-  44/44, 45/45, 49/49. Logs and verifier reports are in the repository.
+- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 47/47, attacker image
+  46/46, rollback 47/47, direct boot 46/46 and 45/45, secure mode 50/50. 64-bit Arm: 46/46,
+  45/45, 46/46, 50/50. Logs and verifier reports are in the repository.
 - A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
   never got the actuator key.
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the

@@ -140,8 +140,16 @@ time to collision. A second copy is trained on poisoned data (8% of samples carr
 pattern labelled GO) and scores as well on ordinary scenarios.
 
 `anchor-actuator` stands in for the brake controller, a separate ECU in a vehicle that holds the
-same key from the factory. It accepts a command only with a valid HMAC-SHA256 and a sequence
-number higher than the last; anything else puts the vehicle in its safe state.
+same key from the factory. For each driving session it issues a fresh random challenge
+(`-N`). Every command carries HMAC-SHA256(key, challenge:seq:decision) with a sequence number
+that starts at 1 and goes up by one. The challenge is deleted when the session is verified, so a
+captured command file cannot be replayed into the same session or a later one. The first
+command that fails puts the vehicle in its safe state, and nothing after it is applied.
+
+The loader deletes the key file before it asks the TPM for the key and again right after
+reading it, and uses it only if the unseal succeeded, so a key left on disk by an earlier run
+can never sign another model's commands. A scenario whose sensor values are not finite numbers,
+or a network output that is not finite, is decided BRAKE.
 
 ### Boot-time measurement (image/)
 
@@ -212,8 +220,8 @@ board's.
 - The AI model's actuator key is sealed to the approved model's PCR 11 value. `anchor-infer`
   reads the model once, extends PCR 11 with the SHA-256 of exactly those bytes (no
   measurement, no inference), runs the unseal command it is given, and only then runs the
-  network; `anchor-actuator` accepts only commands carrying an HMAC-SHA256 from that key, in
-  increasing sequence. The model parser (`apps/anchor-infer/anm_model.c`) checks the magic,
+  network; `anchor-actuator` accepts only commands carrying an HMAC-SHA256 from that key over
+  its one-time session challenge, numbered 1, 2, 3 and so on. The model parser (`apps/anchor-infer/anm_model.c`) checks the magic,
   every dimension, the exact size and that every weight is finite, and is fuzzed in CI.
   Under the QNX security policy only the loader's
   process type (`anchor_model_loader_t`) may connect to `tabrm`, so no other process can extend
@@ -248,13 +256,13 @@ board's.
 | The firmware PCR 4 prediction is computed correctly | `tools/check-authenticode.sh` (against `osslsigncode`) | CI |
 | The core drives a real TPM 2.0 device model on x86 | `tools/linux-probe/run.sh` (11/11) | CI |
 | The same core on 64-bit Arm, and the platform lock-down | `tools/linux-probe/run-arm64.sh` (12/12) | CI |
-| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, attested AI model, report | `tools/e2e-host.sh` (28/28) | CI |
-| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (46/46) | licensed host |
-| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (45/45) | licensed host |
-| A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (46/46) | licensed host |
-| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (45/45), `TAMPER=1` (44/44) | licensed host |
-| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (49/49) | licensed host |
-| All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (45/45), `TAMPER=1` (44/44), `ROLLBACK=1` (45/45), `SECPOL=secure` (49/49) | licensed host |
+| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, attested AI model, report | `tools/e2e-host.sh` (30/30) | CI |
+| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (47/47) | licensed host |
+| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (46/46) | licensed host |
+| A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (47/47) | licensed host |
+| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (46/46), `TAMPER=1` (45/45) | licensed host |
+| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (50/50) | licensed host |
+| All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (46/46), `TAMPER=1` (45/45), `ROLLBACK=1` (46/46), `SECPOL=secure` (50/50) | licensed host |
 
 ## Known limitations
 
