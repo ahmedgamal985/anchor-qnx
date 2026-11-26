@@ -7,7 +7,8 @@ through the standard TIS interface, then uses it for three things a safety-criti
 1. **Measured boot.** Every file in the QNX boot image is hashed into a TPM PCR before any
    service starts, with an event log that says which file produced which hash.
 2. **Remote attestation.** A host asks the device for a TPM-signed quote and decides,
-   file by file, whether the device runs exactly the software it should.
+   file by file, whether the device runs exactly the software it should. Trust is traced
+   to the TPM maker: CA → EK certificate → EK → attestation key → quote → event log.
 3. **Attested AI model loading.** A secret (for example the key that lets a model drive an
    actuator) is sealed to the model's PCR. Swap the model and the TPM refuses to release it.
 
@@ -37,6 +38,7 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Standalone `/dev/tpm0` resource manager | [qnx/devtpm-tis/devtpm_tis.c](qnx/devtpm-tis/devtpm_tis.c) | one user at a time, partial reads, `poll()`; tested on QNX |
 | Measured boot of the whole boot image | [image/anchor-boot.sh](image/anchor-boot.sh), [apps/anchor-measure/](apps/anchor-measure/anchor_measure.c) | 98 files into PCR 9 before services start; the kernel is measured by its read-only ELF segments because QNX patches it at every boot |
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py), [host/anchor_allowlist.py](host/anchor_allowlist.py) | signature, nonce, PCR selection, log replay, allowlist; names the file that changed |
+| Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py), [tools/make-tpm-state.sh](tools/make-tpm-state.sh) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are both rejected |
 | Attested AI model loading | [image/anchor-selftest.sh](image/anchor-selftest.sh) | key sealed to PCR 11 opens for the approved model, stays locked after a swap |
 | Fail closed | `anchor-measure -x` | no TPM, no launch (exit 126) |
 | Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | builds the image, boots it with a TPM, runs 20 on-target checks and 3 host checks: **23/23** |
@@ -106,7 +108,7 @@ python3 tools/mutation_check.py
 sudo apt-get install qemu-system-x86 swtpm swtpm-tools tpm2-tools busybox-static cpio python3-cryptography
 bash tools/linux-probe/run.sh
 
-# 3. Attestation, sealing and fail-closed against swtpm (7 scenarios)
+# 3. Attestation, chain of trust, sealing and fail-closed against swtpm (12 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
@@ -143,8 +145,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   have that QEMU lacks (slow burst counts, missing family bits, TPM 1.2 chips, CRB-only chips).
 - Locality 0 only. TPM2 command cancel is not implemented (the TCTI returns "not implemented").
 - The event log is JSON lines, not the TCG binary event log format.
-- The verifier trusts the attestation key it is given. It does not yet prove the key lives
-  in the same TPM as the EK (credential activation) or check an EK certificate chain.
+- The "manufacturer" CA in the tests is swtpm's local CA. With a real chip, the verifier
+  trusts the chip maker's root certificate instead; nothing else changes.
 - The allowlist is per build, generated from the exact boot image that will ship.
 - Prior art exists: tpm2-tss has had QNX build support since 2019 and wolfTPM has a QNX SPI
   HAL. Anchor's contribution is the TIS path for QNX 8.0's own stack, boot-image measurement

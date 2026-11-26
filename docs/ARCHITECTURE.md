@@ -1,77 +1,146 @@
 # Anchor: architecture
 
-Anchor gives QNX OS 8.0 a hardware root of trust: a TPM 2.0 driver, the standard TPM software
-stack, measured launch, sealed secrets and remote attestation. It runs on QNX 8.0 in QEMU with a
-software TPM (swtpm) behind QEMU's `tpm-tis` device, so no TPM board is needed.
+Anchor gives QNX OS 8.0 a hardware root of trust. It connects QNX's own TPM software stack
+to a TPM 2.0 chip, measures the boot image into the TPM before any service starts, and lets a
+remote verifier decide, from TPM-signed evidence, whether the device runs exactly the software
+it should. Everything runs on QNX 8.0 in QEMU with a software TPM (swtpm) behind QEMU's
+`tpm-tis` device.
 
-## Why this matters
+## The chain of trust
 
-- QNX 8.0 ships no TPM driver. QNX's own cybersecurity page says secure boot that needs
-  hardware-specific TPM drivers is handled through its partner network.
-- The EU Cyber Resilience Act requires integrity protection for products with digital elements:
-  vulnerability reporting from 11 September 2026, full compliance by 11 December 2027.
-  UNECE R155 asks the same of vehicles.
-- Without a TPM on the development host, QNX teams cannot build or test measured boot,
-  key sealing or attestation in CI. Anchor makes that possible in a VM.
+Each link is checked by a test (see the last section).
+
+```
+ TPM manufacturer CA
+   | signs
+ EK certificate (NV index 0x01c00002)
+   | certifies
+ Endorsement key (EK), never leaves the TPM
+   | credential activation: the TPM decrypts the verifier's challenge
+   | only for a key with the AK's exact name, inside the same TPM
+ Attestation key (AK): restricted, fixedTPM signing key
+   | signs
+ Quote over PCR 9 + the verifier's nonce
+   | equals the replay of
+ Event log: one SHA-256 per boot-image file, in measurement order
+   | compared with
+ Allowlist: the exact files of the release boot image
+```
+
+A break anywhere gives a named reason: an unknown CA, a key from another TPM, an old quote, an
+edited log, or the path of the file that changed.
 
 ## Components
 
 ```
-            QNX OS 8.0 guest (QEMU x86_64)                         Host
- +------------------------------------------------------+   +------------------+
- | anchor-measure   anchor-seal   tpm2-tools (port)     |   | anchor-verify    |
- |        \             |             /                  |   |  quote + event   |
- |         \            |            /                   |   |  log checker,    |
- |          +--- tpm2-tss (port, device TCTI) ---+       |   |  dashboard       |
- |                       | open/read/write/poll           |   +--------^---------+
- |               /dev/tpm0  (devtpm-tis resource manager) |            |
- |                       | portable TIS core (core/)      |   quotes over the
- |                       | MMIO 0xFED40000                |   network
- +-----------------------|--------------------------------+            |
-                QEMU tpm-tis device  <---socket--->  swtpm (TPM 2.0)
+ QNX OS 8.0 (QEMU x86_64)                                     Host
+ tpm2-tools (QNX)   anchor-measure                            anchor_credential.py
+        \             /                                         EK cert, AK, challenge
+     libtcti_tabrm (QNX)                                      anchor_verify.py
+            |                                                   quote, log, allowlist
+     tabrm  /dev/tpmrm0   (QNX TPM resource manager)          anchor_allowlist.py
+            |                                                   from the boot image
+     libtcti-tis.so.1 (Anchor)     devtpm-tis /dev/tpm0 (Anchor)        ^
+            \                        /                                  |
+             core/tis_core.c (Anchor, portable C11)       EK, AK, EK cert, quote,
+                     | MMIO 0xFED40000                    event log (serial console
+             QEMU tpm-tis  <-->  swtpm (TPM 2.0)          here; network in a product)
 ```
 
-### core/ (portable C11)
+### core/: the TIS protocol (portable C11)
 
-The TPM Interface Specification (TIS) FIFO protocol, with no OS calls. The OS supplies a small
-hardware access table (`tis_hal_t`): 8/32-bit register reads and writes, a clock and a sleep.
-The same code runs:
+The TPM Interface Specification FIFO protocol with no OS calls: locality request and release,
+command ready, burst-count-paced writes, Expect and Data Available handling, response length
+checks, cancel and timeouts. The OS supplies a small table (`tis_hal_t`): 8/32-bit register
+reads and writes, a clock and a sleep. The same file runs in unit tests, in a Linux guest
+against QEMU, and in both QNX components.
 
-- in unit tests on any host, against a register-level TIS simulator with fault injection;
-- inside the QNX resource manager, against QEMU's `tpm-tis` registers.
+- `tis_init()` accepts a TPM 2.0 whose STS family bits read zero (QEMU's `tpm-tis` does this
+  while idle) by asking the chip with `TPM2_GetCapability`, and rejects TPM 1.2 and CRB chips.
+- `core/tests/sim_tis.c` is a register-level TIS model with 13 injectable faults (no device,
+  locality never granted, never ready, never completes, Expect drops early or stays set, extra
+  response bytes, TPM 1.2, missing family bits, burst count in Idle, CRB interface, zero burst
+  count, slow commands). `tools/mutation_check.py` injects 10 bugs into the core and checks
+  that the tests catch each one.
 
-### qnx/devtpm-tis (QNX resource manager)
+### qnx/tcti-tis: libtcti-tis.so.1 (TSS2 TCTI module)
 
-- Maps the TIS registers with `mmap_device_memory()` (locality 0 at 0xFED40000).
-- Registers `/dev/tpm0` with `resmgr_attach()`.
-- `write()` sends one complete TPM command; `read()` returns its response. This is the same
-  contract as Linux `/dev/tpm0`, so tpm2-tss's device TCTI works unchanged.
-- `poll()`/`select()` through `iofunc_notify`, which the device TCTI uses for timeouts.
-- One open at a time, like Linux, because a TPM has one command in flight per locality.
-- Abilities and path access restricted by a QNX security policy (secpol).
+QNX 8.0 ships `tabrm`, a TPM resource manager that serves `/dev/tpmrm0` and loads a standard
+TSS2 TCTI module to reach the chip. The non-commercial SDP has no module for a TIS chip, so
+Anchor provides one:
 
-### ports/tpm2-tss, ports/tpm2-tools
+- exports `Tss2_Tcti_Info`, so `tabrm` (and any tss2 program) can load it by path;
+- configuration string `base=0xFED40000,locality=0,startup=1`;
+- maps the registers with `mmap_device_memory()`, runs each command synchronously through the
+  TIS core, and sends `TPM2_Startup` at load when asked (accepting "already started");
+- `cancel` reports not implemented; `getPollHandles` reports none (calls are synchronous).
 
-Build recipes for QNX 8.0. Upstream PRs adding QNX support are part of the deliverable.
+With it, QNX's own `tpm2-tools`, tss2 libraries and `tabrm` work unchanged.
 
-### anchor-measure, anchor-seal
+### qnx/devtpm-tis: /dev/tpm0 (QNX resource manager)
 
-- `anchor-measure` hashes the boot image and each program before it is launched, extends a PCR
-  and appends a TCG event-log record.
-- `anchor-seal` seals a secret to a PCR policy. If any measured program changes, unsealing fails.
+For systems that do not run `tabrm`: a resource manager with the Linux `/dev/tpm0` contract.
 
-### host/anchor-verify
+- `write()` sends one complete TPM command and runs it; `read()` returns the response, partial
+  reads allowed; `poll()`/`select()` through `iofunc_notify`.
+- One open at a time (a second open gets `EBUSY`), because a TPM has one command in flight.
+- Daemonizes with `procmgr_daemon()` and logs to slog2.
 
-Requests a signed TPM quote from the QNX guest, replays the event log, and shows which program
-changed when the quote does not match the expected values.
+### apps/anchor-measure
 
-## Proof plan
+Hashes files, extends a PCR with each digest (`TPM2_PCR_Extend`, SHA-256) and appends one
+JSON line per file to the event log. It reaches the TPM through `/dev/tpm0`, any TCTI module
+(`-L lib[:config]`), or swtpm's TCP port for host tests.
 
-Every claim in the submission is backed by a repeatable test:
+- `-x` measures a program and then runs it. If the measurement cannot be recorded, the program
+  is not run (exit 126). `-F` opts into fail open.
+- `-e` hashes only the read-only `PT_LOAD` segments of an ELF file. QNX patches its kernel
+  image (`procnto`) at every boot, so a whole-file hash would change on every boot; its code
+  and read-only data do not.
 
-| Claim | Test |
-|---|---|
-| TIS protocol is correct, including faults | unit tests against the simulator (core/tests) |
-| Driver works against a real TPM 2.0 | tpm2-tss and tpm2-tools test runs on QNX against swtpm |
-| Tampering is detected | replace a measured binary, quote fails, unseal fails |
-| Driver survives crashes | kill the resource manager under load, restart, clients recover |
+### Boot-time measurement (image/)
+
+- `ifs_start.custom` starts `tabrm` with Anchor's TCTI straight from the boot image (IFS),
+  then runs `anchor-boot.sh`.
+- `anchor-boot.sh` measures every file in `/proc/boot` into PCR 9 before the system partition
+  is mounted or any service starts. The event log goes to `/dev/shmem/anchor-events.jsonl`.
+- PCR use: 9 = boot image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
+
+### host/
+
+- `anchor_allowlist.py` builds the allowlist from the boot image that will ship
+  (`dumpifs -x`), with the same read-only-segment rule for the kernel.
+- `anchor_credential.py` checks the EK certificate chain to the manufacturer CA and that it
+  certifies this EK, checks the AK's attributes (fixedTPM, fixedParent, sensitiveDataOrigin,
+  restricted, sign), computes the AK name for the credential challenge, and derives the AK
+  public key that the quote is then checked against.
+- `anchor_verify.py` checks, in order: the quote signature, the nonce, that the quote covers
+  exactly the expected PCR, that the event log replays to the quoted PCR value, and that every
+  measured file is on the allowlist. It names each CHANGED and UNKNOWN file. Exit 0 trusted,
+  1 not trusted, 2 bad input; `--json` for machines.
+
+### Attested AI model loading
+
+A secret (in the demo, the key that lets a model drive an actuator) is sealed with a PCR policy
+computed from the approved model's PCR 11 value. The model is measured into PCR 11 when it is
+loaded. With the approved model the TPM releases the secret; after any other model it refuses,
+whatever the software asks.
+
+## How each claim is tested
+
+| Claim | Test | Where it runs |
+|---|---|---|
+| TIS protocol is correct, including chip faults | `core/tests/test_tis.c` (14 tests, 95 checks, ASan + UBSan) | CI |
+| The tests would catch bugs | `tools/mutation_check.py` (10 of 10 caught) | CI |
+| The core drives a real TPM 2.0 device model | `tools/linux-probe/run.sh` (11/11) | CI |
+| Attestation, tamper detection, sealing, fail closed, chain of trust | `tools/e2e-host.sh` (12/12) | CI |
+| The whole system on QNX 8.0 | `tools/qnx-e2e.sh` | licensed host |
+| An attacker-built boot image is caught and the implant named | `TAMPER=1 tools/qnx-e2e.sh` | licensed host |
+
+## Known limitations
+
+- QEMU and swtpm only, x86_64 only; no physical TPM tested.
+- Locality 0; TPM command cancel not implemented.
+- Event log is JSON lines, not the TCG binary event log format.
+- The manufacturer CA in the tests is swtpm's local CA; with a real chip the verifier would
+  trust the chip maker's root certificate instead.
