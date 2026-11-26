@@ -15,8 +15,8 @@ set -euo pipefail
 
 QSC_URL="https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run"
 QSC_MD5="bca161a97ab3e14189cf8e7c8227fb7d"
-SDP_DIR="$HOME/qnx800"
-QSC_DIR="$HOME/qnxinstall"
+SDP_DIR="${SDP_DIR:-$HOME/qnx800}"
+QSC_DIR="${QSC_DIR:-$HOME/qnxinstall}"   # Cloud Shell: QSC_DIR=/tmp/qnxinstall (home is only 5 GB)
 CLT="$QSC_DIR/qnxsoftwarecenter/qnxsoftwarecenter_clt"
 WORK="$(mktemp -d)"
 COOKIES="$HOME/.qnx/myqnxcookies.auth"
@@ -73,3 +73,5 @@ echo "[6/6] Installing QNX SDP 8.0 into $SDP_DIR (this takes a while)"
 echo
 echo "Done. Load the environment with:  source $SDP_DIR/qnxsdp-env.sh"
 ls "$SDP_DIR"
+du -sh "$SDP_DIR" "$HOME/.qnx" "$QSC_DIR" 2>/dev/null || true
+df -h "$HOME" | tail -1
