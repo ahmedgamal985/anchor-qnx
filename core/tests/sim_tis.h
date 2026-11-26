@@ -28,7 +28,9 @@ typedef struct sim_faults {
     int      expect_drops_at;    /* if > 0, Expect clears after this many bytes */
     int      expect_more;        /* Expect stays set after the last byte       */
     int      extra_bytes;        /* response FIFO holds this many extra bytes  */
-    int      tpm12_family;       /* STS family bits say TPM 1.2                */
+    int      tpm12_family;       /* a TPM 1.2: family bits 00, 1.2 reply tags  */
+    int      no_family_bits;     /* a TPM 2.0 whose STS family bits read 00    */
+    int      burst_in_idle;      /* Idle state still reports a burst count     */
     int      crb_interface;      /* INTERFACE_ID says CRB                      */
     uint32_t burst_zero_polls;   /* burst count reads 0 this many times first  */
     uint64_t exec_delay_us;      /* virtual time a command takes               */
@@ -57,6 +59,7 @@ typedef struct sim_tis {
     unsigned       commands_run;
     unsigned       cancels;
     unsigned       aborts;
+    unsigned       fifo_writes;  /* every write to the data FIFO, accepted or not */
     uint64_t       sleeps;
 } sim_tis_t;
 

@@ -131,6 +131,10 @@ static void test_probe_failures(void)
     memset(&f, 0, sizeof f); f.tpm12_family = 1;
     CHECK_RC(setup(&fx, &f, 64), TIS_ENODEV);
 
+    memset(&f, 0, sizeof f); f.no_family_bits = 1;   /* QEMU-like: family bits not reported */
+    CHECK_RC(setup(&fx, &f, 64), TIS_OK);
+    CHECK(fx.tpm.last_cc == 0x17A);                     /* asked with TPM2_GetCapability */
+
     memset(&f, 0, sizeof f); f.crb_interface = 1;
     CHECK_RC(setup(&fx, &f, 64), TIS_ENODEV);
 
@@ -294,9 +298,11 @@ static void test_never_ready(void)
 
     memset(&f, 0, sizeof f);
     f.never_ready = 1;
+    f.burst_in_idle = 1;   /* a careless driver would start writing anyway */
     CHECK_RC(setup(&fx, &f, 64), TIS_OK);
     CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_ETIMEDOUT);
     CHECK(!fx.sim.active);
+    CHECK(fx.sim.fifo_writes == 0);   /* never pushed bytes at a TPM that was not ready */
 }
 
 static void test_bad_command_header(void)

@@ -132,6 +132,25 @@ void tis_release_locality(tis_dev_t *dev)
     dev->has_locality = 0;
 }
 
+/* Sends TPM2_GetCapability(TPM_PROPERTIES, TPM_PT_MANUFACTURER) and checks the reply is TPM 2.0. */
+static int probe_tpm2(tis_dev_t *dev)
+{
+    static const uint8_t cmd[22] = {
+        0x80, 0x01, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x01, 0x7A,
+        0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x01, 0x05, 0x00, 0x00, 0x00, 0x01 };
+    uint8_t rsp[64];
+    size_t len = 0;
+    int rc = tis_transmit(dev, cmd, sizeof cmd, rsp, sizeof rsp, &len);
+
+    if (rc == TIS_ENOSPC || rc == TIS_EPROTO)
+        return TIS_ENODEV;   /* answered, but not like a TPM 2.0 */
+    if (rc != TIS_OK)
+        return rc == TIS_EBUSY ? rc : TIS_ENODEV;
+    if (rsp[0] != 0x80 || (rsp[1] != 0x01 && rsp[1] != 0x02))
+        return TIS_ENODEV;   /* TPM 1.2 tags are 0x00C4/0x00C5/0x00C6 */
+    return TIS_OK;
+}
+
 int tis_init(tis_dev_t *dev, const tis_hal_t *hal, int locality)
 {
     uint32_t sts;
@@ -158,17 +177,20 @@ int tis_init(tis_dev_t *dev, const tis_hal_t *hal, int locality)
         return TIS_ENODEV;
     dev->rid = rd8(dev, TIS_REG_RID);
 
-    /* The family bits are only valid while we hold the locality. */
+    /*
+     * TPM 2.0 or not? The STS family bits say so when the TPM reports them, but
+     * an idle TPM may not have stsValid set yet, and family 00 also means
+     * "TPM 1.2". So when the bits do not say TPM 2.0, ask the TPM itself:
+     * a TPM 2.0 answers TPM2_GetCapability with a 0x8001 tag, a TPM 1.2 does not.
+     */
     rc = tis_request_locality(dev);
     if (rc != TIS_OK)
         return rc;
-    rc = wait_sts(dev, TIS_STS_VALID, TIS_STS_VALID, dev->to.a_us, &sts);
+    sts = rd32(dev, TIS_REG_STS);
     tis_release_locality(dev);
-    if (rc != TIS_OK)
-        return TIS_ENODEV;
-    if ((sts & TIS_STS_FAMILY_MASK) != TIS_STS_FAMILY_TPM2)
-        return TIS_ENODEV;   /* a TPM 1.2 or something else */
-    return TIS_OK;
+    if (sts != 0xFFFFFFFFu && (sts & TIS_STS_FAMILY_MASK) == TIS_STS_FAMILY_TPM2)
+        return TIS_OK;
+    return probe_tpm2(dev);
 }
 
 /* Puts the TPM in the Ready state; discards any pending response. */

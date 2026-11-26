@@ -30,7 +30,9 @@ MUTANTS = {
     "keep the locality after a command":
         ("out:\n    tis_release_locality(dev);", "out:\n    (void)0;"),
     "accept a TPM 1.2":
-        ("if ((sts & TIS_STS_FAMILY_MASK) != TIS_STS_FAMILY_TPM2)", "if (0)"),
+        ("if (rsp[0] != 0x80 || (rsp[1] != 0x01 && rsp[1] != 0x02))", "if (0)"),
+    "trust the family bits only":
+        ("return probe_tpm2(dev);", "return TIS_ENODEV;"),
     "ignore commandReady timeout":
         ("return wait_sts(d, TIS_STS_COMMAND_READY, TIS_STS_COMMAND_READY, d->to.b_us, NULL);\n}\n\nstatic void abort_to_ready",
          "(void)wait_sts(d, TIS_STS_COMMAND_READY, TIS_STS_COMMAND_READY, d->to.b_us, NULL); return TIS_OK;\n}\n\nstatic void abort_to_ready"),

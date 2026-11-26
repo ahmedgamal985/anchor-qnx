@@ -72,9 +72,11 @@ static uint32_t read_sts(sim_tis_t *s)
         return 0xFFFFFFFFu;
     maybe_finish(s);
     sts = TIS_STS_VALID | TIS_STS_SELFTEST_DONE;
-    sts |= s->f.tpm12_family ? 0 : TIS_STS_FAMILY_TPM2;
+    sts |= (s->f.tpm12_family || s->f.no_family_bits) ? 0 : TIS_STS_FAMILY_TPM2;
     switch (s->state) {
     case SIM_IDLE:
+        if (s->f.burst_in_idle)
+            sts |= burst_now(s) << TIS_STS_BURST_SHIFT;
         break;
     case SIM_READY:
         sts |= TIS_STS_COMMAND_READY;
@@ -146,6 +148,17 @@ static uint8_t sim_read8(void *ctx, uint32_t off)
 static void start_command(sim_tis_t *s)
 {
     s->commands_run++;
+    if (s->f.tpm12_family) {
+        /* A TPM 1.2 rejects a TPM 2.0 command with a 1.2 tag and TPM_BADTAG. */
+        s->rsp[0] = 0x00; s->rsp[1] = 0xC4;
+        put_be32(s->rsp + 2, TPM_HEADER_SIZE);
+        put_be32(s->rsp + 6, 0x1E);
+        s->rsp_len = TPM_HEADER_SIZE;
+        s->rsp_off = 0;
+        s->state = SIM_EXECUTION;
+        s->done_at_us = s->clock_us;
+        return;
+    }
     s->rsp_len = s->process(s->user, s->cmd, s->cmd_len, s->rsp, TPM_BUFSIZE_MAX);
     if (s->f.extra_bytes > 0) {
         memset(s->rsp + s->rsp_len, 0xEE, (size_t)s->f.extra_bytes);
@@ -205,6 +218,7 @@ static void sim_write8(void *ctx, uint32_t off, uint8_t v)
         write_sts(s, v);
         break;
     case TIS_REG_DATA_FIFO:
+        s->fifo_writes++;
         if (!s->active)
             break;
         if (s->state == SIM_READY)
