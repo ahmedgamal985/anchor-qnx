@@ -39,12 +39,15 @@
 #include <sys/slog2.h>
 
 #include "tis_core.h"
+#include "tpm2_cmd.h"
+#include "../common/tis_owner.h"
 
 #define DEFAULT_PATH "/dev/tpm0"
 
 /* ---------- hardware access for the portable core ---------- */
 
 static volatile uint8_t *g_regs;
+static tis_owner_t g_owner;              /* one driver per TPM */
 
 static uint8_t  hw_rd8(void *c, uint32_t o)             { (void)c; return g_regs[o]; }
 static uint32_t hw_rd32(void *c, uint32_t o)            { (void)c; return *(volatile uint32_t *)(g_regs + o); }
@@ -237,6 +240,14 @@ static void usage(void)
     exit(EXIT_FAILURE);
 }
 
+/* tpm2_cmd transport over the TIS core. */
+static long dev_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
+{
+    size_t n = 0;
+    (void)ctx;
+    return tis_transmit(&g_dev.tis, cmd, len, rsp, cap, &n) == TIS_OK ? (long)n : -1;
+}
+
 static int send_startup(void)
 {
     static const uint8_t startup[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x44, 0x00,0x00 };
@@ -254,6 +265,16 @@ static int send_startup(void)
         return -1;
     }
     logmsg(SLOG2_INFO, "TPM2_Startup(CLEAR): rc 0x%x", (unsigned)trc);
+    if (trc == 0) {
+        /* We started the TPM, so no firmware set a platform password. */
+        tpm2_conn_t conn = { dev_xfer, NULL };
+        long lrc = tpm2_lock_platform(&conn);
+        if (lrc != 0) {
+            logmsg(SLOG2_ERROR, "cannot lock the platform hierarchy: 0x%lx", lrc);
+            return -1;
+        }
+        logmsg(SLOG2_INFO, "platform hierarchy locked with a random password");
+    }
     return 0;
 }
 
@@ -308,6 +329,12 @@ int main(int argc, char **argv)
         }
     }
 
+    long other = 0;
+    if (tis_owner_claim(&g_owner, base, &other) != 0) {
+        logmsg(SLOG2_ERROR, "the TPM at 0x%llx is already driven by process %ld",
+               (unsigned long long)base, other);
+        return EXIT_FAILURE;
+    }
     g_regs = mmap_device_memory(NULL, TIS_MMIO_SIZE, PROT_READ | PROT_WRITE | PROT_NOCACHE,
                                 0, base);
     if (g_regs == MAP_FAILED) {
@@ -357,6 +384,7 @@ int main(int argc, char **argv)
         logmsg(SLOG2_ERROR, "procmgr_daemon: %s", strerror(errno));
         return EXIT_FAILURE;
     }
+    tis_owner_update(&g_owner);              /* the daemon is the owner now */
     if (drop_to && drop_privileges(drop_to) != 0) {
         logmsg(SLOG2_ERROR, "cannot drop privileges to %s: %s", drop_to, strerror(errno));
         return EXIT_FAILURE;

@@ -344,6 +344,195 @@ static void test_random_stress(void)
     printf("  stress: %u/%u random round trips intact\n", ok, rounds);
 }
 
+
+/* ---------- Edge paths: bad arguments, lying response headers, broken status ---------- */
+
+static void test_bad_arguments(void)
+{
+    fixture_t fx;
+    tis_dev_t dev;
+    tis_hal_t broken;
+    size_t len = 99;
+    size_t clen = make_cmd(cmd, 0x17B, 2, 1);
+
+    CHECK_RC(setup(&fx, NULL, 64), TIS_OK);
+    broken = fx.hal;
+    broken.sleep_us = NULL;                                   /* incomplete HAL */
+    CHECK_RC(tis_init(NULL, &fx.hal, 0), TIS_EINVAL);
+    CHECK_RC(tis_init(&dev, NULL, 0), TIS_EINVAL);
+    CHECK_RC(tis_init(&dev, &broken, 0), TIS_EINVAL);
+    CHECK_RC(tis_init(&dev, &fx.hal, -1), TIS_EINVAL);
+    CHECK_RC(tis_init(&dev, &fx.hal, 5), TIS_EINVAL);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, NULL, sizeof rsp, &len), TIS_EINVAL);
+    CHECK(len == 0);                                          /* cleared even on error */
+    CHECK_RC(tis_transmit(NULL, cmd, clen, rsp, sizeof rsp, &len), TIS_EINVAL);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, NULL), TIS_EINVAL);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, TPM_BUFSIZE_MAX + 1, rsp, sizeof rsp, &len), TIS_EPROTO);
+    CHECK_RC(tis_request_locality(NULL), TIS_EINVAL);
+    CHECK_RC(tis_cancel(NULL), TIS_EINVAL);
+    tis_release_locality(NULL);                               /* must not crash */
+    CHECK(fx.sim.commands_run == 0);
+}
+
+static void test_error_strings(void)
+{
+    const int codes[] = { TIS_OK, TIS_EINVAL, TIS_ENODEV, TIS_ETIMEDOUT, TIS_EIO,
+                          TIS_ENOSPC, TIS_EPROTO, TIS_EBUSY };
+    for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+        CHECK(tis_strerror(codes[i]) != NULL);
+        for (size_t j = 0; j < i; j++)
+            CHECK(strcmp(tis_strerror(codes[i]), tis_strerror(codes[j])) != 0);
+    }
+    CHECK(strcmp(tis_strerror(-99), "unknown error") == 0);
+}
+
+/* A TPM whose response header lies about the response size. */
+static uint32_t g_lie_size;
+static size_t lying_process(void *user, const uint8_t *c, size_t cl, uint8_t *r, size_t cap)
+{
+    size_t n = fake_process(user, c, cl, r, cap);
+    put_be32(r + 2, g_lie_size);
+    return n;
+}
+
+static void test_lying_response_header(void)
+{
+    const uint32_t lies[] = { 0, 9, TPM_BUFSIZE_MAX + 1, 0xFFFFFFFFu };
+    size_t clen = make_cmd(cmd, 0x17B, 2, 3);
+
+    for (size_t i = 0; i < sizeof lies / sizeof lies[0]; i++) {
+        fixture_t fx;
+        size_t len = 0;
+        CHECK_RC(setup(&fx, NULL, 64), TIS_OK);
+        fx.sim.process = lying_process;
+        g_lie_size = lies[i];
+        CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_EPROTO);
+        CHECK(len == 0);
+        CHECK(fx.sim.state == SIM_READY);                     /* response dropped */
+        CHECK(!fx.sim.active);
+        fx.sim.process = fake_process;                        /* and the TPM still works */
+        CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+    }
+}
+
+static void test_locality_already_active(void)
+{
+    fixture_t fx;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x17B, 2, 5);
+
+    CHECK_RC(setup(&fx, NULL, 64), TIS_OK);
+    fx.sim.active = 1;                    /* firmware left locality 0 active */
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+    CHECK(rsp_matches(cmd, clen, rsp, len));
+}
+
+/* Status register tampering on top of the simulator. */
+enum { W_NONE, W_ACCESS_NEVER_VALID, W_BURST_ALWAYS_ZERO, W_DATA_STOPS, W_VALID_STOPS };
+static tis_hal_t g_inner;
+static int g_mode;
+static unsigned g_fifo_reads, g_after;
+
+static uint8_t w_rd8(void *ctx, uint32_t off)
+{
+    uint8_t v = g_inner.read8(ctx, off);
+    if (off == TIS_REG_ACCESS && g_mode == W_ACCESS_NEVER_VALID)
+        v &= (uint8_t)~TIS_ACCESS_VALID;
+    if (off == TIS_REG_DATA_FIFO)
+        g_fifo_reads++;
+    return v;
+}
+
+static uint32_t w_rd32(void *ctx, uint32_t off)
+{
+    uint32_t v = g_inner.read32(ctx, off);
+    if (off != TIS_REG_STS)
+        return v;
+    if (g_mode == W_BURST_ALWAYS_ZERO)
+        v &= ~TIS_STS_BURST_MASK;
+    if (g_mode == W_DATA_STOPS && g_fifo_reads >= g_after)
+        v &= ~TIS_STS_DATA_AVAIL;
+    if (g_mode == W_VALID_STOPS && g_fifo_reads >= g_after)
+        v &= ~TIS_STS_VALID;
+    return v;
+}
+
+static int setup_wrapped(fixture_t *fx, int mode, unsigned after)
+{
+    memset(fx, 0, sizeof(*fx));
+    fx->tpm.rsp_body = 16;
+    sim_init(&fx->sim, fake_process, &fx->tpm);
+    fx->sim.burst = 64;
+    sim_hal(&fx->sim, &fx->hal);
+    g_inner = fx->hal;
+    fx->hal.read8 = w_rd8;
+    fx->hal.read32 = w_rd32;
+    g_mode = W_NONE;
+    g_fifo_reads = 0;
+    int rc = tis_init(&fx->dev, &fx->hal, 0);
+    g_mode = mode;
+    g_after = after;
+    g_fifo_reads = 0;
+    return rc;
+}
+
+static void test_broken_status_register(void)
+{
+    fixture_t fx;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x17B, 2, 9);
+
+    /* ACCESS never reports valid: not a usable TPM. */
+    memset(&fx, 0, sizeof fx);
+    sim_init(&fx.sim, fake_process, &fx.tpm);
+    fx.sim.burst = 64;
+    sim_hal(&fx.sim, &fx.hal);
+    g_inner = fx.hal;
+    fx.hal.read8 = w_rd8;
+    fx.hal.read32 = w_rd32;
+    g_mode = W_ACCESS_NEVER_VALID;
+    CHECK_RC(tis_init(&fx.dev, &fx.hal, 0), TIS_ENODEV);
+
+    /* Burst count stuck at zero: the write side times out, nothing is sent. */
+    CHECK_RC(setup_wrapped(&fx, W_BURST_ALWAYS_ZERO, 0), TIS_OK);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_ETIMEDOUT);
+    CHECK(fx.sim.fifo_writes == 0);
+    CHECK(!fx.sim.active);
+
+    /* dataAvail drops after the header: the read side times out. */
+    CHECK_RC(setup_wrapped(&fx, W_DATA_STOPS, TPM_HEADER_SIZE), TIS_OK);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_ETIMEDOUT);
+    CHECK(len == 0);
+    CHECK(!fx.sim.active);
+
+    /* stsValid never comes back after the last response byte. */
+    CHECK_RC(setup_wrapped(&fx, W_VALID_STOPS, TPM_HEADER_SIZE + 16), TIS_OK);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_ETIMEDOUT);
+    CHECK(len == 0);
+    g_mode = W_NONE;
+}
+
+/* A chip without family bits is asked for its identity; odd answers mean "no TPM 2.0". */
+static void test_probe_odd_answers(void)
+{
+    fixture_t fx;
+    sim_faults_t f = { 0 };
+
+    f.no_family_bits = 1;
+    f.deny_locality = 1;                  /* cannot even ask it: report busy */
+    CHECK_RC(setup(&fx, &f, 64), TIS_EBUSY);
+
+    memset(&f, 0, sizeof f);
+    f.no_family_bits = 1;
+    memset(&fx, 0, sizeof fx);
+    fx.tpm.rsp_body = 200;                /* answer bigger than any GetCapability reply */
+    sim_init(&fx.sim, fake_process, &fx.tpm);
+    fx.sim.f = f;
+    fx.sim.burst = 64;
+    sim_hal(&fx.sim, &fx.hal);
+    CHECK_RC(tis_init(&fx.dev, &fx.hal, 0), TIS_ENODEV);
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
@@ -361,6 +550,12 @@ int main(void)
         { "TPM never becomes ready",      test_never_ready },
         { "bad command header",           test_bad_command_header },
         { "random stress",                test_random_stress },
+        { "bad arguments",                test_bad_arguments },
+        { "error strings",                test_error_strings },
+        { "lying response header",        test_lying_response_header },
+        { "locality already active",      test_locality_already_active },
+        { "broken status register",       test_broken_status_register },
+        { "probe: odd answers",           test_probe_odd_answers },
     };
     size_t n = sizeof tests / sizeof tests[0];
 

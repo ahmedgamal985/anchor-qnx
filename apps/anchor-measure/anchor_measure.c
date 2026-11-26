@@ -5,8 +5,8 @@
  * one line per measurement to an event log, so a verifier can replay the log
  * and compare it with a signed TPM quote.
  *
- *   anchor-measure [opts] file...           measure files (e.g. all of /proc/boot)
- *   anchor-measure [opts] -x prog [args]    measure prog, then exec it
+ *   anchor-measure [opts] path...           measure files (-r: whole directories)
+ *   anchor-measure [opts] -x prog [args]    measure prog, then exec that same file
  *
  * Options:
  *   -d dev        TPM device (default /dev/tpm0)
@@ -17,9 +17,14 @@
  *   -l log        event log to append to (default /var/log/anchor-events.jsonl)
  *   -b log        also append to a TCG binary event log (crypto-agile format,
  *                 readable by tpm2_eventlog and other standard tools)
- *   -x            measured launch: measure the program, then exec it
- *   -e            ELF read-only mode: hash only the non-writable loadable
- *                 segments (for the QNX kernel, whose data is filled in at boot)
+ *   -x            measured launch: open the program once, measure it, and exec
+ *                 that open file (fexecve), so it cannot be swapped in between
+ *   -r            measure every file below a directory, hidden files included,
+ *                 in byte order of the names (e.g. -r /proc/boot at boot)
+ *   -e            ELF read-only mode: hash the ELF header, every program header
+ *                 and the non-writable loadable segments, not writable data
+ *   -k            ELF read-only mode only for files named procnto* (the QNX
+ *                 kernel, whose writable data the start-up code fills in)
  *   -F            fail open: exec even if the TPM cannot record the measurement
  *                 (default is fail closed: no measurement, no launch)
  *   -q            quiet
@@ -30,6 +35,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -213,44 +219,51 @@ static int open_tcp(const char *hostport)
 
 /* ---------- measuring ---------- */
 
-static int hash_file(const char *path, uint8_t out[32])
+/* Hashes the whole file behind fd (from its start). */
+static int hash_fd(int fd, uint8_t out[32])
 {
     uint8_t buf[65536];
     sha256_ctx_t c;
     ssize_t n;
-    int fd = open(path, O_RDONLY);
+    off_t off = 0;
 
-    if (fd < 0)
-        return -1;
     sha256_init(&c);
-    while ((n = read(fd, buf, sizeof buf)) > 0)
+    while ((n = pread(fd, buf, sizeof buf, off)) > 0) {
         sha256_update(&c, buf, (size_t)n);
-    close(fd);
+        off += n;
+    }
     if (n < 0)
         return -1;
     sha256_final(&c, out);
     return 0;
 }
 
-/*
- * ELF read-only mode (-e): hash only the loadable segments that are not
- * writable (code and constants), in program-header order. Used for the QNX
- * kernel in /proc/boot, whose writable data the start-up code fills in at
- * every boot; its code does not change, and that is what an attacker would
- * have to modify. Returns -1 if the file is not a 64-bit little-endian ELF
- * with at least one such segment (no silent fallback to whole-file hashing).
- */
-static int hash_elf_ro(const char *path, uint8_t out[32])
+static void put_le64(uint8_t *p, uint64_t v)
 {
-    uint8_t eh[64], ph[56], buf[65536];
-    sha256_ctx_t c;
-    int fd = open(path, O_RDONLY), segs = 0;
+    for (int i = 0; i < 8; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
 
-    if (fd < 0)
-        return -1;
+/*
+ * ELF read-only mode (-e, and -k for the kernel): the QNX start-up code fills
+ * in the kernel's writable data at every boot, so a whole-file hash changes
+ * from boot to boot. This hashes everything that does not change and that
+ * decides what runs: a version tag, the ELF header, every program header
+ * (including those of writable segments, so a new or moved segment shows),
+ * and the contents of every non-writable PT_LOAD segment, each framed by its
+ * file offset and size. Writable segment contents are left out. Returns -1 if
+ * the file is not a 64-bit little-endian ELF with at least one such segment
+ * (no silent fallback to whole-file hashing).
+ */
+static int hash_elf_ro(int fd, uint8_t out[32])
+{
+    static const uint8_t tag[16] = "ANCHOR-ELF-RO-1";
+    uint8_t eh[64], ph[56], frame[16], buf[65536];
+    sha256_ctx_t c;
+    int segs = 0;
+
     if (pread(fd, eh, sizeof eh, 0) != (ssize_t)sizeof eh ||
         memcmp(eh, "\177ELF", 4) != 0 || eh[4] != 2 /* 64-bit */ || eh[5] != 1 /* LE */) {
-        close(fd);
         errno = ENOEXEC;
         return -1;
     }
@@ -259,21 +272,37 @@ static int hash_elf_ro(const char *path, uint8_t out[32])
 #define LE64(p) ((uint64_t)LE32(p) | ((uint64_t)LE32((p) + 4) << 32))
     uint64_t phoff = LE64(eh + 32);
     uint16_t phentsize = LE16(eh + 54), phnum = LE16(eh + 56);
+    if (phentsize != sizeof ph || phnum == 0 || phnum > 128) {
+        errno = ENOEXEC;
+        return -1;
+    }
     sha256_init(&c);
-    for (uint16_t i = 0; i < phnum && phentsize >= sizeof ph; i++) {
-        if (pread(fd, ph, sizeof ph, (off_t)(phoff + (uint64_t)i * phentsize)) != (ssize_t)sizeof ph)
-            break;
+    sha256_update(&c, tag, sizeof tag);
+    sha256_update(&c, eh, sizeof eh);
+    for (uint16_t i = 0; i < phnum; i++) {          /* all program headers */
+        if (pread(fd, ph, sizeof ph, (off_t)(phoff + (uint64_t)i * sizeof ph)) != (ssize_t)sizeof ph) {
+            errno = ENOEXEC;
+            return -1;
+        }
+        sha256_update(&c, ph, sizeof ph);
+    }
+    for (uint16_t i = 0; i < phnum; i++) {          /* read-only segment contents */
+        if (pread(fd, ph, sizeof ph, (off_t)(phoff + (uint64_t)i * sizeof ph)) != (ssize_t)sizeof ph)
+            return -1;
         uint32_t type = LE32(ph), flags = LE32(ph + 4);
         uint64_t off = LE64(ph + 8), filesz = LE64(ph + 32);
         if (type != 1 /* PT_LOAD */ || (flags & 2 /* PF_W */))
             continue;
         segs++;
+        put_le64(frame, off);
+        put_le64(frame + 8, filesz);
+        sha256_update(&c, frame, sizeof frame);
         while (filesz) {
             size_t n = filesz < sizeof buf ? (size_t)filesz : sizeof buf;
             ssize_t r = pread(fd, buf, n, (off_t)off);
             if (r <= 0) {
-                close(fd);
-                return -1;
+                errno = EIO;
+                return -1;          /* truncated segment: not a usable kernel */
             }
             sha256_update(&c, buf, (size_t)r);
             off += (uint64_t)r;
@@ -283,7 +312,6 @@ static int hash_elf_ro(const char *path, uint8_t out[32])
 #undef LE16
 #undef LE32
 #undef LE64
-    close(fd);
     if (!segs) {
         errno = ENOEXEC;
         return -1;
@@ -292,8 +320,21 @@ static int hash_elf_ro(const char *path, uint8_t out[32])
     return 0;
 }
 
-static int g_elf_ro;
+static int g_elf_ro;        /* -e: every file in ELF read-only mode         */
+static int g_kernel_ro;     /* -k: only files named procnto* in that mode   */
+static int g_recurse;       /* -r: measure directories, recursively         */
 static const char *g_binlog;
+
+/* Serialises writers of one log file (advisory; ignored where unsupported). */
+static void lock_log(int fd)
+{
+    struct flock fl;
+    memset(&fl, 0, sizeof fl);
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    while (fcntl(fd, F_SETLKW, &fl) == -1 && errno == EINTR)
+        ;
+}
 
 /*
  * TCG binary event log (TCG PC Client Platform Firmware Profile, crypto-agile
@@ -301,8 +342,8 @@ static const char *g_binlog;
  * starts with a Spec ID event (SHA-1 format, EV_NO_ACTION, PCR 0) that lists
  * the digest algorithms; each measurement is then one TCG_PCR_EVENT2 with a
  * SHA-256 digest and the file path (NUL-terminated) as event data. Integers
- * are little-endian. A record is written with a single write() to an O_APPEND
- * file, so measurements from concurrent processes never interleave.
+ * are little-endian. Writers hold a lock on the file while they check for the
+ * header and append, so concurrent measurements never interleave.
  */
 #define EV_NO_ACTION 0x00000003u
 #define EV_IPL       0x0000000Du
@@ -330,6 +371,7 @@ static int binlog_append(const char *log, unsigned pcr, const uint8_t d[32], con
 
     if (fd < 0)
         return -1;
+    lock_log(fd);
     if (fstat(fd, &st) != 0)
         goto out;
     if (st.st_size == 0) {
@@ -355,23 +397,23 @@ static int binlog_append(const char *log, unsigned pcr, const uint8_t d[32], con
         rc = 0;
     free(rec);
 out:
-    if (close(fd) != 0)
+    if (close(fd) != 0)     /* also releases the lock */
         rc = -1;
     return rc;
 }
 
-static long next_seq(const char *log)
+static long next_seq(int fd)
 {
-    FILE *f = fopen(log, "r");
+    char buf[4096];
     long lines = 0;
-    int ch;
+    ssize_t n;
+    off_t off = 0;
 
-    if (!f)
-        return 0;
-    while ((ch = fgetc(f)) != EOF)
-        if (ch == '\n')
-            lines++;
-    fclose(f);
+    while ((n = pread(fd, buf, sizeof buf, off)) > 0) {
+        for (ssize_t i = 0; i < n; i++)
+            lines += buf[i] == '\n';
+        off += n;
+    }
     return lines;
 }
 
@@ -388,20 +430,22 @@ static void json_escape(FILE *f, const char *s)
     }
 }
 
-static int append_log(const char *log, long seq, unsigned pcr, const uint8_t d[32], const char *path)
+static int append_log(const char *log, unsigned pcr, int elf, const uint8_t d[32], const char *path)
 {
-    int fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    int fd = open(log, O_RDWR | O_CREAT | O_APPEND, 0644);
     FILE *f;
 
     if (fd < 0)
         return -1;
+    lock_log(fd);
+    long seq = next_seq(fd);
     f = fdopen(fd, "a");
     if (!f) {
         close(fd);
         return -1;
     }
     fprintf(f, "{\"seq\":%ld,\"pcr\":%u,\"alg\":\"sha256\",%s\"digest\":\"", seq, pcr,
-            g_elf_ro ? "\"mode\":\"elf-ro\"," : "");
+            elf ? "\"mode\":\"elf-ro\"," : "");
     for (int i = 0; i < 32; i++)
         fprintf(f, "%02x", d[i]);
     fprintf(f, "\",\"path\":\"");
@@ -412,13 +456,20 @@ static int append_log(const char *log, long seq, unsigned pcr, const uint8_t d[3
     return fclose(f) == 0 ? 0 : -1;
 }
 
-/* Hash, extend, log. Returns 0 only if all three succeeded. */
-static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path)
+static int is_kernel(const char *path)
+{
+    const char *base = strrchr(path, '/');
+    return strncmp(base ? base + 1 : path, "procnto", 7) == 0;
+}
+
+/* Hash the open file, extend, log. Returns 0 only if all three succeeded. */
+static int measure_fd(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path, int fd)
 {
     uint8_t d[32];
     long rc;
+    int elf = g_elf_ro || (g_kernel_ro && is_kernel(path));
 
-    if ((g_elf_ro ? hash_elf_ro(path, d) : hash_file(path, d)) != 0) {
+    if ((elf ? hash_elf_ro(fd, d) : hash_fd(fd, d)) != 0) {
         fprintf(stderr, "anchor-measure: cannot read %s: %s\n", path, strerror(errno));
         return -1;
     }
@@ -432,7 +483,7 @@ static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *pa
                 path, rc, tpm2_rc_name(rc));
         return -1;
     }
-    if (append_log(log, next_seq(log), pcr, d, path) != 0) {
+    if (append_log(log, pcr, elf, d, path) != 0) {
         fprintf(stderr, "anchor-measure: cannot append to %s: %s\n", log, strerror(errno));
         return -1;
     }
@@ -449,11 +500,99 @@ static int measure(tpm2_conn_t *c, unsigned pcr, const char *log, const char *pa
     return 0;
 }
 
+typedef struct tally { int measured, failed; } tally_t;
+
+static int cmp_name(const void *a, const void *b)
+{
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/*
+ * Measures a regular file, or with -r every file below a directory, in byte
+ * order of the names at each level (hidden files included; symbolic links to
+ * directories are not followed). The host computes the same order to predict
+ * the PCR value.
+ */
+static void measure_path(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path, tally_t *t)
+{
+    struct stat st;
+
+    if (lstat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+        if (!g_recurse)
+            return;                                /* directories only with -r */
+        DIR *dir = opendir(path);
+        struct dirent *de;
+        char **names = NULL;
+        size_t n = 0, cap = 0;
+        if (!dir) {
+            fprintf(stderr, "anchor-measure: cannot list %s: %s\n", path, strerror(errno));
+            t->failed++;
+            return;
+        }
+        while ((de = readdir(dir)) != NULL) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+                continue;
+            if (n == cap) {
+                size_t ncap = cap ? cap * 2 : 64;
+                char **grown = realloc(names, ncap * sizeof *names);
+                if (!grown) {
+                    t->failed++;                   /* cannot list it all: say so */
+                    break;
+                }
+                names = grown;
+                cap = ncap;
+            }
+            if (!(names[n] = strdup(de->d_name))) {
+                t->failed++;
+                break;
+            }
+            n++;
+        }
+        closedir(dir);
+        if (n)
+            qsort(names, n, sizeof *names, cmp_name);
+        size_t plen = strlen(path);
+        for (size_t i = 0; i < n; i++) {
+            size_t len = plen + strlen(names[i]) + 2;
+            char *child = malloc(len);
+            if (child) {
+                snprintf(child, len, "%s%s%s", path, plen && path[plen - 1] == '/' ? "" : "/", names[i]);
+                measure_path(c, pcr, log, child, t);
+                free(child);
+            } else {
+                t->failed++;
+            }
+            free(names[i]);
+        }
+        free(names);
+        return;
+    }
+    int fd = open(path, O_RDONLY);
+    if (fd < 0 || fstat(fd, &st) != 0) {
+        fprintf(stderr, "anchor-measure: cannot open %s: %s\n", path, strerror(errno));
+        if (fd >= 0)
+            close(fd);
+        t->failed++;
+        return;
+    }
+    if (!S_ISREG(st.st_mode)) {                    /* devices, pipes: not files */
+        close(fd);
+        return;
+    }
+    if (measure_fd(c, pcr, log, path, fd) == 0)
+        t->measured++;
+    else
+        t->failed++;
+    close(fd);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-b tcglog] [-q] file...\n"
-        "       anchor-measure [-d dev | -t host:port] [-p pcr] [-l log] [-b tcglog] [-F] -x prog [args...]\n");
+        "usage: anchor-measure [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log] [-b tcglog]\n"
+        "                      [-e | -k] [-r] [-q] path...\n"
+        "       anchor-measure [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log] [-b tcglog]\n"
+        "                      [-F] -x prog [args...]\n");
     exit(2);
 }
 
@@ -461,20 +600,22 @@ int main(int argc, char **argv)
 {
     const char *dev = DEFAULT_DEV, *tcp = NULL, *log = DEFAULT_LOG, *tcti = NULL;
     unsigned pcr = 10;
-    int exec_mode = 0, fail_open = 0, opt, fd = -1, failures = 0;
+    int exec_mode = 0, fail_open = 0, opt, fd = -1;
     dev_ctx_t dctx;
     tcti_ctx_t tctx = { NULL, NULL };
     tpm2_conn_t conn, *c = NULL;
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
-    const char *optstr = "+d:L:t:p:l:b:xFqe";
+    const char *optstr = "+d:L:t:p:l:b:xFqekr";
 #else
-    const char *optstr = "d:L:t:p:l:b:xFqe";   /* POSIX getopt (QNX) already stops there */
+    const char *optstr = "d:L:t:p:l:b:xFqekr";   /* POSIX getopt (QNX) already stops there */
 #endif
     while ((opt = getopt(argc, argv, optstr)) != -1) {
         switch (opt) {
         case 'e': g_elf_ro = 1; break;
+        case 'k': g_kernel_ro = 1; break;
+        case 'r': g_recurse = 1; break;
         case 'd': dev = optarg; break;
         case 'L': tcti = optarg; break;
         case 't': tcp = optarg; break;
@@ -510,8 +651,20 @@ int main(int argc, char **argv)
     }
 
     if (exec_mode) {
+        /*
+         * Measure and run the same file: it is opened once, hashed through
+         * that descriptor, and then executed through it (fexecve), so it
+         * cannot be swapped between the measurement and the launch. Where
+         * fexecve is missing, the launch is refused if the path no longer
+         * names the file that was measured.
+         */
         const char *prog = argv[optind];
-        int ok = measure(c, pcr, log, prog) == 0;
+        struct stat st0, st1;
+        int pfd = open(prog, O_RDONLY), ok = 0;
+        if (pfd >= 0 && fstat(pfd, &st0) == 0 && S_ISREG(st0.st_mode))
+            ok = measure_fd(c, pcr, log, prog, pfd) == 0;
+        else
+            fprintf(stderr, "anchor-measure: cannot open %s: %s\n", prog, strerror(errno));
         if (fd >= 0)
             close(fd);              /* free the TPM before the program starts */
         close_tcti(&tctx);
@@ -519,24 +672,28 @@ int main(int argc, char **argv)
             fprintf(stderr, "anchor-measure: refusing to launch %s (not measured)\n", prog);
             return 126;
         }
+#if defined(__GLIBC__) || defined(ANCHOR_HAVE_FEXECVE)
+        if (ok) {
+            extern char **environ;
+            fexecve(pfd, &argv[optind], environ);
+        }
+#endif
+        if (ok && (stat(prog, &st1) != 0 || st1.st_dev != st0.st_dev || st1.st_ino != st0.st_ino ||
+                   st1.st_size != st0.st_size || st1.st_mtime != st0.st_mtime)) {
+            fprintf(stderr, "anchor-measure: refusing to launch %s (changed after it was measured)\n", prog);
+            return 126;
+        }
         execv(prog, &argv[optind]);
         fprintf(stderr, "anchor-measure: exec %s: %s\n", prog, strerror(errno));
         return 127;
     }
 
-    int measured = 0;
-    for (int i = optind; i < argc; i++) {
-        struct stat st;
-        if (stat(argv[i], &st) == 0 && !S_ISREG(st.st_mode))
-            continue;               /* skip directories and devices */
-        if (measure(c, pcr, log, argv[i]) != 0)
-            failures++;
-        else
-            measured++;
-    }
-    printf("anchor-measure: %d file(s) measured into PCR %u, %d failed\n", measured, pcr, failures);
+    tally_t t = { 0, 0 };
+    for (int i = optind; i < argc; i++)
+        measure_path(c, pcr, log, argv[i], &t);
+    printf("anchor-measure: %d file(s) measured into PCR %u, %d failed\n", t.measured, pcr, t.failed);
     if (fd >= 0)
         close(fd);
     close_tcti(&tctx);
-    return failures ? 1 : 0;
+    return t.failed ? 1 : 0;
 }

@@ -30,6 +30,8 @@
 #include <tss2/tss2_tcti.h>
 
 #include "tis_core.h"
+#include "tpm2_cmd.h"
+#include "../common/tis_owner.h"
 
 #define TCTI_TIS_MAGIC   0x414E43484F525449ULL   /* "ANCHORTI" */
 #define TCTI_TIS_VERSION 2
@@ -45,6 +47,7 @@ typedef struct tcti_tis_context {
     tcti_state_t      state;
     size_t            rsp_len;
     uint8_t           rsp[TPM_BUFSIZE_MAX];
+    tis_owner_t       owner;              /* one driver per TPM */
 } tcti_tis_context_t;
 
 /* ---------- register access for the portable core ---------- */
@@ -199,7 +202,15 @@ static void tcti_tis_finalize(TSS2_TCTI_CONTEXT *tcti)
     if (c->regs)
         munmap((void *)c->regs, TIS_MMIO_SIZE);
     c->regs = NULL;
+    tis_owner_release(&c->owner);
     c->common.v1.magic = 0;
+}
+
+/* tpm2_cmd transport over the TIS core (used for the platform lock-down). */
+static long tis_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
+{
+    size_t n = 0;
+    return tis_transmit(&((tcti_tis_context_t *)ctx)->dev, cmd, len, rsp, cap, &n) == TIS_OK ? (long)n : -1;
 }
 
 static TSS2_RC tcti_tis_cancel(TSS2_TCTI_CONTEXT *tcti)
@@ -271,10 +282,13 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
 
     memset(c, 0, sizeof *c);
     c->base = base;
+    if (tis_owner_claim(&c->owner, base, NULL) != 0)
+        return TSS2_TCTI_RC_IO_ERROR;        /* another driver is using this TPM */
     c->regs = mmap_device_memory(NULL, TIS_MMIO_SIZE, PROT_READ | PROT_WRITE | PROT_NOCACHE,
                                  0, base);
     if (c->regs == MAP_FAILED) {
         c->regs = NULL;
+        tis_owner_release(&c->owner);
         return TSS2_TCTI_RC_NOT_PERMITTED;   /* usually: missing mem_phys ability */
     }
 
@@ -282,6 +296,7 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
     rc = tis_init(&c->dev, &c->hal, (int)loc);
     if (rc != TIS_OK) {
         munmap((void *)c->regs, TIS_MMIO_SIZE);
+        tis_owner_release(&c->owner);
         c->regs = NULL;
         return rc_from_tis(rc);
     }
@@ -294,8 +309,19 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
         if (rc != TIS_OK || rl < TPM_HEADER_SIZE ||
             (tis_be32(r + 6) != 0 && tis_be32(r + 6) != 0x100)) {
             munmap((void *)c->regs, TIS_MMIO_SIZE);
+            tis_owner_release(&c->owner);
             c->regs = NULL;
             return rc != TIS_OK ? rc_from_tis(rc) : TSS2_TCTI_RC_IO_ERROR;
+        }
+        if (tis_be32(r + 6) == 0) {
+            /* We started the TPM, so no firmware set a platform password. */
+            tpm2_conn_t conn = { tis_xfer, c };
+            if (tpm2_lock_platform(&conn) != 0) {
+                munmap((void *)c->regs, TIS_MMIO_SIZE);
+                tis_owner_release(&c->owner);
+                c->regs = NULL;
+                return TSS2_TCTI_RC_IO_ERROR;
+            }
         }
     }
 

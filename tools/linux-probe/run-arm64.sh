@@ -22,7 +22,7 @@ KURL="https://deb.debian.org/debian/dists/bookworm/main/installer-arm64/current/
 
 # 2. The probe, cross-built static, as /init of an initramfs.
 aarch64-linux-gnu-gcc -std=c11 -O2 -Wall -Wextra -Werror -static -DPROBE_BASE=0x0C000000 \
-    "$ROOT/tools/linux-probe/probe.c" "$ROOT/core/tis_core.c" "$ROOT/core/sha256.c" -o probe
+    "$ROOT/tools/linux-probe/probe.c" "$ROOT/core/tis_core.c" "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" -o probe
 rm -rf initrd && mkdir -p initrd/dev initrd/proc
 cp probe initrd/init
 (cd initrd && find . | cpio -o -H newc 2>/dev/null | gzip -1) > initrd.cpio.gz

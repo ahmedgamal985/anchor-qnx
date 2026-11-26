@@ -1,7 +1,8 @@
 # Anchor: bring up the TPM and measure the boot image before anything else runs.
 # QNX's TPM resource manager (tabrm) loads Anchor's TIS TCTI module, which maps
-# the TPM's FIFO registers and starts the TPM if firmware did not.
+# the TPM's FIFO registers and starts the TPM if firmware did not. tabrm runs
+# as user 40 (QNX's own ID for it) and may map only the TPM's register window.
 echo "---> Anchor: starting tabrm with the TIS TCTI module"
-tabrm -C /proc/boot/anchor-tabrm.cfg
+on -A root,mem_phys:@TPM_WINDOW@ tabrm -U 40:40 -C /proc/boot/anchor-tabrm.cfg
 waitfor /dev/tpmrm0 10
 /proc/boot/ksh /proc/boot/anchor-boot.sh

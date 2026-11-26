@@ -17,18 +17,64 @@ static uint32_t get32(const uint8_t *p)
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-/* Runs a command; returns the TPM response code or a negative transport error. */
+/* TPM warnings that mean "send the same command again". */
+#define TPM2_RC_RETRY    0x922u
+#define TPM2_RC_YIELDED  0x908u
+#define TPM2_RC_TESTING  0x90Au
+
+/*
+ * Runs a command; returns the TPM response code or a negative transport
+ * error. A command the TPM asks to retry is sent again (a bounded number of
+ * times), so a transient condition never silently drops a measurement.
+ */
 static long run(tpm2_conn_t *c, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap,
                 size_t *rlen)
 {
-    long n = c->xfer(c->ctx, cmd, len, rsp, cap);
-    if (n < 0)
-        return n;
-    if (n < 10 || get32(rsp + 2) != (uint32_t)n)
-        return -2;   /* malformed response */
-    if (rlen)
-        *rlen = (size_t)n;
-    return (long)get32(rsp + 6);
+    long rc = -1;
+
+    for (int attempt = 0; attempt < 50; attempt++) {
+        long n = c->xfer(c->ctx, cmd, len, rsp, cap);
+        if (n < 0)
+            return n;
+        if (n < 10 || get32(rsp + 2) != (uint32_t)n)
+            return -2;   /* malformed response */
+        if (rlen)
+            *rlen = (size_t)n;
+        rc = (long)get32(rsp + 6);
+        if (rc != TPM2_RC_RETRY && rc != TPM2_RC_YIELDED && rc != TPM2_RC_TESTING)
+            break;
+    }
+    return rc;
+}
+
+long tpm2_lock_platform(tpm2_conn_t *c)
+{
+    static const uint8_t getrand[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x7B, 0x00,0x20 };
+    uint8_t rsp[64], cmd[61];
+    size_t n = 0;
+    long rc = run(c, getrand, sizeof getrand, rsp, sizeof rsp, &n);
+
+    if (rc != 0)
+        return rc;
+    if (n < 12 + 32 || get16(rsp + 10) != 32)
+        return -2;
+    /* TPM2_HierarchyChangeAuth(TPM_RH_PLATFORM, empty password) -> 32 random bytes */
+    put16(cmd, 0x8002); put32(cmd + 2, sizeof cmd); put32(cmd + 6, 0x129);
+    put32(cmd + 10, 0x4000000C);                         /* TPM_RH_PLATFORM */
+    put32(cmd + 14, 9);                                  /* authorization area size */
+    put32(cmd + 18, 0x40000009);                         /* TPM_RS_PW */
+    put16(cmd + 22, 0); cmd[24] = 0; put16(cmd + 25, 0);  /* empty nonce, attrs, hmac */
+    put16(cmd + 27, 32);
+    memcpy(cmd + 29, rsp + 12, 32);
+    rc = run(c, cmd, sizeof cmd, rsp, sizeof rsp, NULL);
+    /* Nobody needs the new password: forget it. */
+    volatile uint8_t *wipe = cmd + 29;
+    for (int i = 0; i < 32; i++)
+        wipe[i] = 0;
+    wipe = rsp;
+    for (size_t i = 0; i < sizeof rsp; i++)
+        wipe[i] = 0;
+    return rc;
 }
 
 long tpm2_startup_clear(tpm2_conn_t *c)

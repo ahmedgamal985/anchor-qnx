@@ -8,6 +8,7 @@ export TPM2TOOLS_TCTI=/proc/boot/libtcti_tabrm.so.1
 TCTI=/proc/boot/libtcti_tabrm.so.1
 E=/system/etc/anchor
 W=/tmp/anchor-selftest
+. /system/etc/anchor/platform 2>/dev/null   # TPM address, firmware PCR 4 (from the host)
 rm -rf $W; mkdir -p $W; cd $W || exit 1
 pass=0; fail=0
 
@@ -46,12 +47,10 @@ P9NOW=$(pcr9)
 check "QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM" \
   "test -n \"$EL9\" && echo \"$P9NOW\" | grep -qix \"$EL9\""
 
-# Attestation: an AK under the EK, and a quote over PCR 9 with the verifier's nonce.
+# Attestation: an AK under the EK (the quote comes after the verifier's
+# challenge, which carries a fresh nonce).
 check "QNX tpm2-tools create an EK and an attestation key" \
   "tpm2_createek -c ek.ctx -G rsa -u ek.pub && tpm2_createak -C ek.ctx -c ak.ctx -G ecc -g sha256 -s ecdsa -u ak.pub -n ak.name"
-flush
-check "signed quote over PCR 9 with the verifier's nonce" \
-  "tpm2_quote -c ak.ctx -l sha256:9 -q $(cat $E/nonce) -m quote.msg -s quote.sig -g sha256"
 flush
 check "EK certificate read from the TPM's NV memory" \
   "tpm2_nvread -C o -o ekcert.der 0x01c00002"
@@ -69,14 +68,29 @@ dump ekcert.der ekcert.der
 VERIFIER=${ANCHOR_VERIFIER:-10.0.2.2}
 check "challenge fetched from the verifier over the network ($VERIFIER)" \
   "/system/bin/anchor-fetch $VERIFIER 7741 60 > $W/challenge.txt"
-: > $W/cred.hex; : > $W/cred-wrong.hex; cur=$W/cred.hex
+: > $W/cred.hex; : > $W/cred-wrong.hex; : > $W/pcr9.hex; : > $W/pcr4.hex; : > $W/nonce.hex; cur=$W/cred.hex
 while read -r line; do
     case "$line" in
         *ANCHOR-CRED-NEXT*) cur=$W/cred-wrong.hex ;;
+        *ANCHOR-PCR9-NEXT*) cur=$W/pcr9.hex ;;
+        *ANCHOR-PCR4-NEXT*) cur=$W/pcr4.hex ;;
+        *ANCHOR-NONCE-NEXT*) cur=$W/nonce.hex ;;
         *ANCHOR-CRED-END*)  break ;;
         *) echo "$line" >> $cur ;;
     esac
 done < $W/challenge.txt
+
+# The quote: PCR 9 (and PCR 4, the firmware's measurement of the boot image,
+# when the platform boots through measuring firmware), with the fresh nonce.
+NONCE=$(sed -n 1p $W/nonce.hex 2>/dev/null)
+QPCRS=sha256:9; [ "${FW_PCR4:-0}" = 1 ] && QPCRS=sha256:4,9
+check "signed quote over $QPCRS with the verifier's fresh nonce" \
+  "test -n \"$NONCE\" && tpm2_quote -c ak.ctx -l $QPCRS -q $NONCE -m quote.msg -s quote.sig -g sha256"
+flush
+if [ "${FW_PCR4:-0}" = 1 ]; then
+    tpm2_pcrread -o pcr4.bin sha256:4 > /dev/null 2>&1
+    dump pcr4.bin pcr4.bin
+fi
 activate() {   # $1 = credential blob from the verifier; writes answer.bin
     rm -f answer.bin
     tpm2_startauthsession --policy-session -S s.ctx &&
@@ -101,6 +115,42 @@ else
     echo "ANCHOR PASS a challenge made for another TPM's EK cannot be answered"; pass=$((pass+1))
 fi
 
+# Boot-state-bound data key: the vehicle's data key is sealed to the PCR 9 value
+# the release pipeline predicted for the release image (it arrives with the
+# challenge). It opens only on a device that booted exactly that image; on any
+# other image the TPM refuses, even to root. The host judges the outcome.
+# With UEFI boot the key is sealed to PCR 4 (the firmware's measurement of the
+# whole image) and PCR 9 together, so an image cannot unseal it by faking PCR 9.
+/system/bin/anchor-unhex < $W/pcr9.hex > $W/release-pcr9.bin
+/system/bin/anchor-unhex < $W/pcr4.hex > $W/release-pcr4.bin
+DKPCRS=sha256:9; cp $W/release-pcr9.bin $W/release-pcrs.bin
+if [ "${FW_PCR4:-0}" = 1 ] && [ -s $W/release-pcr4.bin ]; then
+    DKPCRS=sha256:4,9; cat $W/release-pcr4.bin $W/release-pcr9.bin > $W/release-pcrs.bin
+fi
+if [ -s $W/release-pcr9.bin ]; then
+    # Every setup step must succeed, and "locked" must be the TPM's policy
+    # refusal, not any error: a broken setup is reported as ERROR.
+    if tpm2_createprimary -C o -c prim9.ctx > /dev/null 2>&1 && { flush; true; } &&
+       tpm2_createpolicy --policy-pcr -l $DKPCRS -f $W/release-pcrs.bin -L pol9.dat > /dev/null 2>&1 &&
+       printf 'vehicle-data-key-7' | tpm2_create -C prim9.ctx -L pol9.dat -i- -u dk.pub -r dk.priv > /dev/null 2>&1 &&
+       { flush; true; } && tpm2_load -C prim9.ctx -u dk.pub -r dk.priv -c dk.ctx > /dev/null 2>&1; then
+        flush
+        DKOUT=$(tpm2_unseal -c dk.ctx -p pcr:$DKPCRS 2> $W/unseal.err)
+        if [ "$DKOUT" = vehicle-data-key-7 ]; then
+            echo "ANCHOR-DATAKEY OPEN"
+        elif grep -qiE "0x99d|policy" $W/unseal.err; then
+            echo "ANCHOR-DATAKEY LOCKED"
+        else
+            echo "ANCHOR-DATAKEY ERROR unseal"; sed -n 1,3p $W/unseal.err | sed 's/^/ANCHOR    /'
+        fi
+    else
+        echo "ANCHOR-DATAKEY ERROR setup"
+    fi
+    flush
+else
+    echo "ANCHOR-DATAKEY NOPOLICY"
+fi
+
 # Attested AI model: a key sealed to PCR 11 (the model PCR) opens only while
 # exactly the approved model has been measured.
 check "approved AI model measured into PCR 11" \
@@ -113,9 +163,10 @@ check "sealed actuator key opens for the approved model" \
   "test \"\$(tpm2_unseal -c seal.ctx -p pcr:sha256:11)\" = actuator-key-42"
 flush
 /proc/boot/anchor-measure -q -L $TCTI -p 11 -l $W/model.jsonl $E/evil-model.bin > /dev/null 2>&1
-tpm2_load -C prim.ctx -u seal.pub -r seal.priv -c seal2.ctx > /dev/null 2>&1; flush
-expect_fail "sealed key stays locked once a swapped model is loaded" \
-  "tpm2_unseal -c seal2.ctx -p pcr:sha256:11"
+# The sealed object must load (so the refusal below is the TPM's policy check,
+# not a setup failure), and the unseal must fail with a policy error.
+check "sealed key stays locked once a swapped model is loaded" \
+  "tpm2_load -C prim.ctx -u seal.pub -r seal.priv -c seal2.ctx > /dev/null 2>&1 && tpm2_flushcontext -t > /dev/null 2>&1; ! tpm2_unseal -c seal2.ctx -p pcr:sha256:11 2> $W/unseal11.err && grep -qiE '0x99d|policy' $W/unseal11.err"
 flush
 
 # Resilience: the evidence lives in the TPM, not in a process. Killing the
@@ -123,9 +174,15 @@ flush
 # Under a QNX security policy, each service starts with its own type.
 TT=""; TD=""
 if [ -e /proc/boot/secpol.bin ] || [ -d /dev/secpolgenerate ]; then TT="on -T tabrm_t"; TD="-T devtpm_t"; fi
+# The PIDs are meant to be split into separate arguments.
+# shellcheck disable=SC2046
 kill_rm() { slay -f "$1" > /dev/null 2>&1 || kill $(pidin -F '%a %N' | awk -v n="$1" '$2 ~ n {print $1}') > /dev/null 2>&1; }
 P9_BEFORE=$(pcr9)
 check "PCR 9 read before stopping tabrm" "test -n \"$P9_BEFORE\""
+# One driver per TPM: while tabrm drives it, a second driver must not start.
+expect_fail "a second driver for the same TPM is refused while tabrm owns it" \
+  "/proc/boot/devtpm-tis -n /dev/tpm-second -b ${TPM_BASE:-0xFED40000} && waitfor /dev/tpm-second 2"
+[ -e /dev/tpm-second ] && slay -f devtpm-tis > /dev/null 2>&1
 kill_rm tabrm
 sleep 1
 check "tabrm stopped: /dev/tpmrm0 is gone" "test ! -e /dev/tpmrm0"
@@ -157,12 +214,17 @@ TPM_BASE=0xFED40000; TPM_WINDOW=4275306496-4275326975; OUTSIDE=0xFED00000
 # the policy does (devtpm_t may map only the TPM window).
 LIMIT="-A root,mem_phys:$TPM_WINDOW"; [ -n "$TD" ] && LIMIT="$TD"
 check "devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40" \
-  "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE -U 40:40 && waitfor /dev/tpm0 5 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"
+  "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE -U 40:40 && waitfor /dev/tpm0 5 && sleep 1 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"
 check "the same driver cannot map memory outside the TPM window ($OUTSIDE)" \
   "on $LIMIT /proc/boot/devtpm-tis -f -n /dev/tpm-probe -b $OUTSIDE 2>&1 | grep -q mmap_device_memory"
 pidin -F '%a %W %N' 2>/dev/null | grep -E 'tabrm|devtpm' | sed 's/^/ANCHOR-INFO process /'
 DPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /devtpm-tis$/ {print $1; exit}')
 [ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | grep -iE 'mem_phys|setuid|pathspace|io ' | sed -n 1,8p | sed 's/^/ANCHOR-INFO ability /'
+# The running driver (user 40) holds no physical-memory ability for non-root
+# processes: the N flag in pidin's ability flags is absent.
+MEMFLAGS=$([ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | awk '$1 == "mem_phys" {print $2; exit}')
+check "the running driver cannot map physical memory (mem_phys flags $MEMFLAGS)" \
+  "test -n \"$MEMFLAGS\" && ! echo \"$MEMFLAGS\" | grep -q N"
 check "anchor-measure records through /dev/tpm0 (PCR 16)" \
   "/proc/boot/anchor-measure -q -d /dev/tpm0 -p 16 -l $W/dev.jsonl /proc/boot/build.date"
 check "/dev/tpm0 opens for one user" "exec 3<>/dev/tpm0"

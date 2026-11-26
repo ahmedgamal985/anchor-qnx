@@ -4,11 +4,22 @@ Anchor gives QNX OS 8.0 a hardware root of trust. It connects QNX's own TPM soft
 to a TPM 2.0 chip, measures the boot image into the TPM before any service starts, and lets a
 remote verifier decide, from TPM-signed evidence, whether the device runs exactly the software
 it should. Everything runs on QNX 8.0 in QEMU with a software TPM (swtpm) behind QEMU's
-`tpm-tis` device.
+`tpm-tis` device, booted either through UEFI firmware with TPM support (OVMF) or directly.
+[THREAT-MODEL.md](THREAT-MODEL.md) maps each attack to its defence and test.
 
-## The chain of trust
+## The roots of trust
 
-Each link is checked by a test (see the last section).
+**Measurement starts in firmware.** With UEFI boot, OVMF measures the QNX boot image (an EFI
+application holding the whole IFS) into PCR 4 before running it: the EFI_CALLING_EFI_APPLICATION
+action, the pre-OS separator, and the image's Authenticode hash. Everything Anchor itself does
+at boot is inside that image, so a rebuilt image that lies about its own measurements still
+changes PCR 4. `host/anchor_firmware.py` predicts PCR 4 from the release image; on QNX the TPM's
+value matches the prediction exactly, for the release image and for an attacker's.
+
+**Then every file.** Early in the IFS start-up script, Anchor measures every file of the image
+into PCR 9 with a TCG event log, so the verifier can say which file differs.
+
+**Identity comes from the TPM maker:**
 
 ```
  TPM manufacturer CA
@@ -20,15 +31,16 @@ Each link is checked by a test (see the last section).
    | only for a key with the AK's exact name, inside the same TPM
  Attestation key (AK): restricted, fixedTPM signing key
    | signs
- Quote over PCR 9 + the verifier's nonce
-   | equals the replay of
+ Quote over PCR 4 + PCR 9 + the verifier's fresh nonce
+   | PCR 4 equals the release pipeline's prediction, and PCR 9 the replay of
  Event log (TCG crypto-agile format): one SHA-256 per boot-image file
    | compared with
- Allowlist: the exact files of the release boot image
+ Allowlist: exactly the files of the release boot image (none missing, none extra)
 ```
 
 A break anywhere gives a named reason: an unknown CA, a key from another TPM, an old quote, an
-edited log, or the path of the file that changed.
+edited log, a boot image the firmware did not see, or the path of each CHANGED, UNKNOWN or
+MISSING file.
 
 ## Components
 
@@ -97,28 +109,34 @@ entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TC
 
 - `-b log` writes the TCG crypto-agile binary event log (TCG PC Client Platform Firmware
   Profile): a Spec ID event, then one `TCG_PCR_EVENT2` per file with its SHA-256 digest and
-  path. Firmware, Linux and `tpm2_eventlog` use this format. Each record is one `write()` to an
-  `O_APPEND` file, so concurrent measurements never interleave.
+  path. Firmware, Linux and `tpm2_eventlog` use this format. Writers hold a lock on the log
+  while they check for the header and append, so concurrent measurements never interleave.
 - `-l log` writes the same events as JSON lines, for people.
-- `-x` measures a program and then runs it. If the measurement cannot be recorded, the program
-  is not run (exit 126). `-F` opts into fail open.
-- `-e` hashes only the read-only `PT_LOAD` segments of an ELF file. QNX patches its kernel
-  image (`procnto`) at every boot, so a whole-file hash would change on every boot; its code
-  and read-only data do not.
+- `-r` measures every file below a directory, hidden files and sub-directories included, in
+  byte order of the names at each level; the host computes the same order to predict the PCR.
+- `-x` opens the program once, measures it through that descriptor and executes that
+  descriptor (`fexecve`), so it cannot be swapped in between. If the measurement cannot be
+  recorded, the program is not run (exit 126). `-F` opts into fail open.
+- `-e` (every file) and `-k` (files named `procnto*`) use ELF read-only mode: a version tag,
+  the ELF header, every program header, and each non-writable `PT_LOAD` segment framed by its
+  offset and size. QNX's start-up code fills in the kernel's writable data at every boot, so
+  that data is left out; anything that decides what code runs is in.
 
 ### Boot-time measurement (image/)
 
-- `ifs_start.custom` starts `tabrm` with Anchor's TCTI straight from the boot image (IFS),
-  then runs `anchor-boot.sh`.
-- `anchor-boot.sh` measures every file in `/proc/boot` into PCR 9 before the system partition
-  is mounted or any service starts. The logs go to `/dev/shmem/anchor-events.bin` (TCG) and
-  `/dev/shmem/anchor-events.jsonl`.
-- PCR use: 9 = boot image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
+- `ifs_start.custom` starts `tabrm` with Anchor's TCTI straight from the boot image (IFS), as
+  user 40 with its physical memory limited to the TPM window, then runs `anchor-boot.sh`.
+- `anchor-boot.sh` runs `anchor-measure -r -k /proc/boot`: every file of the image into PCR 9
+  before the system partition is mounted or any service starts. The logs go to
+  `/dev/shmem/anchor-events.bin` (TCG) and `/dev/shmem/anchor-events.jsonl`.
+- PCR use: 4 = firmware's measurement of the boot image (UEFI boot), 9 = every file of the
+  image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
 
 ### Least privilege and the QNX security policy
 
-- `tabrm` runs as user 40, the ID QNX's own images give it (`mkqnximage --tcg`). Anchor's TCTI
-  maps the TPM registers while it starts.
+- `tabrm` runs as user 40 from boot, the ID QNX's own images give it (`mkqnximage --tcg`),
+  started with `on -A root,mem_phys:<TPM window>`. Anchor's TCTI maps the registers while it
+  starts.
 - `devtpm-tis -U 40:40` switches user after start-up and denies and locks every ability.
   Launched with `on -A root,mem_phys:<window>`, it can map only the TPM's 20 KB window; a map
   anywhere else is refused (tested).
@@ -141,42 +159,64 @@ and `ARCH=aarch64le` builds Anchor's QNX programs with `gcc_ntoaarch64le`.
 
 ### host/
 
-- `anchor_allowlist.py` builds the allowlist from the boot image that will ship
-  (`dumpifs -x`), with the same read-only-segment rule for the kernel.
-- `anchor_credential.py` checks the EK certificate chain to the manufacturer CA and that it
-  certifies this EK, checks the AK's attributes (fixedTPM, fixedParent, sensitiveDataOrigin,
-  restricted, sign), computes the AK name for the credential challenge, and derives the AK
-  public key that the quote is then checked against.
-- `anchor_verify.py` checks, in order: the quote signature, the nonce, that the quote covers
-  exactly the expected PCR, that the event log (TCG binary or JSON) replays to the quoted PCR
-  value, and that every measured file is on the allowlist. It names each CHANGED and UNKNOWN
-  file. Exit 0 trusted, 1 not trusted, 2 bad input; `--json` for machines.
+- `anchor_allowlist.py` builds the allowlist from the boot image that will ship (`dumpifs -x`),
+  keeping each file's path in the image and the same ELF rule for the kernel, and predicts the
+  PCR 9 value of the release image (`--predict-pcr`).
+- `anchor_firmware.py` predicts PCR 4 for a UEFI boot from the EFI boot image (Authenticode
+  hash as EDK2 computes it; CI checks it against `osslsigncode`, signed and unsigned).
+- `anchor_credential.py` checks the EK certificate chain to the manufacturer CA (issuers must be
+  CAs, everything within its validity period) and that it certifies this EK, checks the AK's
+  attributes (fixedTPM, fixedParent, sensitiveDataOrigin, restricted, sign), computes the AK
+  name for the credential challenge, and writes the AK public key only if those checks pass.
+- `anchor_artifacts.py` takes the device's evidence off its console: a fixed list of names,
+  into a directory of its own, so a device cannot overwrite host files.
+- `anchor_verify.py` checks, in order: the quote signature, the fresh nonce, that the quote
+  covers exactly the expected PCRs, that the event log (TCG binary or JSON) replays to the
+  quoted PCR 9, that PCR 4 equals the release prediction (UEFI boot), and that the measured
+  files are exactly the release image's files. It names each CHANGED, UNKNOWN and MISSING file.
+  Exit 0 trusted, 1 not trusted, 2 bad input; `--json` for machines.
+- `anchor_report.py` renders that decision, the chain of trust and every file as one
+  self-contained HTML page; the device is trusted only if every chain-of-trust check held too.
 
-### Attested AI model loading
+### Sealed secrets
 
-A secret (in the demo, the key that lets a model drive an actuator) is sealed with a PCR policy
-computed from the approved model's PCR 11 value. The model is measured into PCR 11 when it is
-loaded. With the approved model the TPM releases the secret; after any other model it refuses,
-whatever the software asks.
+- The vehicle data key is sealed to the PCR values the release pipeline predicted (PCR 4 and
+  PCR 9 with UEFI boot). It opens on the release image; on any other the TPM refuses it, even to
+  root. A setup failure is reported as an error, never as "locked".
+- The AI model's actuator key is sealed to the approved model's PCR 11 value; the model is
+  measured into PCR 11 when it is loaded. See THREAT-MODEL.md for who may extend PCR 11.
+
+### Hardening
+
+- `qnx/common/tis_owner.h`: one driver per TPM register window; a second driver is refused.
+- `tpm2_lock_platform()`: when Anchor, not firmware, starts the TPM, it sets a random platform
+  password nobody keeps, so no client can use the empty platform authorization.
+- Retries for TPM_RC_RETRY, YIELDED and TESTING, so a transient condition never drops a
+  measurement.
 
 ## How each claim is tested
 
 | Claim | Test | Where it runs |
 |---|---|---|
-| TIS protocol is correct, including chip faults | `core/tests/test_tis.c` (14 tests, 95 checks, ASan + UBSan) | CI |
+| TIS protocol is correct, including chip faults and bad arguments | `core/tests/test_tis.c` (20 tests, 187 checks, ASan + UBSan; 96.7% lines, 97.7% branches) | CI |
 | The tests would catch bugs | `tools/mutation_check.py` (10 of 10 caught) | CI |
+| A hostile chip or crafted evidence cannot break the code | `fuzz/` (libFuzzer on the TIS core and command parsers; 150,000 inputs on the verifier's parsers) | CI |
+| No analyzer warnings | `gcc -fanalyzer`, cppcheck, shellcheck, pyflakes | CI |
+| The firmware PCR 4 prediction is computed correctly | `tools/check-authenticode.sh` (against `osslsigncode`) | CI |
 | The core drives a real TPM 2.0 device model on x86 | `tools/linux-probe/run.sh` (11/11) | CI |
-| The same core on 64-bit Arm | `tools/linux-probe/run-arm64.sh` (11/11) | CI |
-| Attestation, TCG event log, tamper detection, sealing, fail closed, chain of trust | `tools/e2e-host.sh` (15/15) | CI |
-| The whole system on QNX 8.0, least privilege included | `tools/qnx-e2e.sh` (36/36) | licensed host |
-| An attacker-built boot image is caught and the implant named | `TAMPER=1 tools/qnx-e2e.sh` | licensed host |
-| The whole system under a QNX security policy in secure mode | `SECPOL=secure tools/qnx-e2e.sh` (37/37) | licensed host |
+| The same core on 64-bit Arm, and the platform lock-down | `tools/linux-probe/run-arm64.sh` (12/12) | CI |
+| Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, report | `tools/e2e-host.sh` (19/19) | CI |
+| The whole system on QNX 8.0 through UEFI firmware | `BOOT=uefi tools/qnx-e2e.sh` (41/41) | licensed host |
+| An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (40/40) | licensed host |
+| The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (40/40), `TAMPER=1` (39/39) | licensed host |
+| The whole system under a QNX security policy in secure mode | `SECPOL=secure tools/qnx-e2e.sh` (41/41) | licensed host |
 
 ## Known limitations
 
 - QEMU and swtpm only; no physical TPM tested.
-- The full QNX system runs on x86_64. A QNX image for QEMU's Arm board needs the board support
-  package with `startup-qemu-virt`, which the SDP used here does not include.
+- The full QNX system runs on x86_64; on Arm the TIS core is tested in a Linux guest.
+- QNX's UEFI boot image loads at a fixed address; the test image is built to load at 256 MB
+  because OVMF uses the default 20 MB.
 - Locality 0; TPM command cancel not implemented.
 - The manufacturer CA in the tests is swtpm's local CA; with a real chip the verifier would
   trust the chip maker's root certificate instead.

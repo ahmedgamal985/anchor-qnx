@@ -24,6 +24,58 @@ jobs:
           ./build/test_tis
       - name: Mutation check (every injected bug must be caught)
         run: python3 tools/mutation_check.py
+      - name: Line and branch coverage of the TIS core
+        run: |
+          gcc -std=c11 -O0 --coverage core/tis_core.c core/tests/sim_tis.c core/tests/test_tis.c \
+              -o build/test_tis_cov
+          ./build/test_tis_cov > /dev/null
+          gcov -b -o build build/test_tis_cov-tis_core.gcda 2>/dev/null \
+              | sed -n "/File 'core\/tis_core.c'/,/^$/p"
+          echo "Lines never run:"
+          grep '#####' tis_core.c.gcov | head -80 || true
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fuzz the TIS core with a hostile TPM chip (libFuzzer, ASan, UBSan)
+        run: |
+          mkdir -p build/fuzz/corpus-tis build/fuzz/corpus-cmd
+          F="-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -g -O1 -Icore"
+          clang $F core/tis_core.c fuzz/fuzz_tis.c -o build/fuzz/fuzz_tis
+          clang $F core/tpm2_cmd.c fuzz/fuzz_tpm2_cmd.c -o build/fuzz/fuzz_tpm2_cmd
+          build/fuzz/fuzz_tis -max_total_time=120 -timeout=20 -print_final_stats=1 build/fuzz/corpus-tis
+          build/fuzz/fuzz_tpm2_cmd -max_total_time=60 -print_final_stats=1 build/fuzz/corpus-cmd
+      - name: Fuzz the verifier's parsers (everything a compromised device can send)
+        run: |
+          sudo apt-get install -y -qq python3-cryptography
+          python3 fuzz/fuzz_host.py 30000 1
+
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install analyzers
+        run: sudo apt-get install -y -qq cppcheck shellcheck pyflakes3 python3-cryptography
+      - name: GCC static analyzer (-fanalyzer) on the portable C
+        run: |
+          for f in core/tis_core.c core/tpm2_cmd.c core/sha256.c apps/anchor-measure/anchor_measure.c \
+                   apps/anchor-unhex/anchor_unhex.c apps/anchor-fetch/anchor_fetch.c; do
+            gcc -std=gnu11 -Icore -Wall -Wextra -Werror -fanalyzer -c "$f" -o /dev/null
+          done
+      - name: cppcheck on all C, QNX components included
+        run: |
+          cppcheck --error-exitcode=1 --enable=warning,portability,performance \
+              --inline-suppr --std=c11 -Icore -D__QNXNTO__ --suppress=missingIncludeSystem \
+              core apps qnx tools/linux-probe fuzz
+      - name: shellcheck on every script
+        run: shellcheck -S warning tools/*.sh tools/linux-probe/*.sh image/*.sh
+      - name: pyflakes on every Python file
+        run: pyflakes3 host/*.py tools/*.py fuzz/*.py
+      - name: Firmware PCR 4 prediction (Authenticode hash) against osslsigncode
+        run: |
+          sudo apt-get install -y -qq systemd-boot-efi sbsigntool osslsigncode
+          bash tools/check-authenticode.sh
 
   tpm:
     runs-on: ubuntu-24.04
@@ -43,3 +95,9 @@ jobs:
           bash tools/linux-probe/run-arm64.sh
       - name: Attestation suite against swtpm
         run: bash tools/e2e-host.sh
+      - name: Keep the attestation report pages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: attestation-reports
+          path: build/e2e/report-*.html

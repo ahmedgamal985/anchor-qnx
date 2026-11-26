@@ -9,6 +9,12 @@ sends them as hex lines:
     <challenge encrypted to the device's EK, bound to the AK's name>
     ANCHOR-CRED-NEXT
     <the same, encrypted to another TPM's EK; must not open>
+    ANCHOR-PCR9-NEXT
+    <the PCR 9 value the release pipeline predicted for the release image>
+    ANCHOR-PCR4-NEXT
+    <with UEFI boot: the PCR 4 value predicted for the release image>
+    ANCHOR-NONCE-NEXT
+    <a fresh nonce for the quote, made when the device connects>
     ANCHOR-CRED-END
 
 The secrets go to OUT/secret.bin and OUT/secret-wrong.bin for the final check.
@@ -16,7 +22,6 @@ The secrets go to OUT/secret.bin and OUT/secret-wrong.bin for the final check.
 Usage: qnx-challenge.py OUT_DIR PORT   (serves one device, then exits)
 """
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -24,6 +29,8 @@ import sys
 OUT, PORT = sys.argv[1], int(sys.argv[2])
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRED = [sys.executable, os.path.join(HERE, "..", "host", "anchor_credential.py")]
+sys.path.insert(0, os.path.join(HERE, "..", "host"))
+from anchor_artifacts import extract  # noqa: E402
 
 
 def log(msg):
@@ -32,10 +39,8 @@ def log(msg):
 
 
 def artifacts():
-    text = open(os.path.join(OUT, "console.log"), errors="replace").read().replace("\r", "")
-    for name, body in re.findall(r"ANCHOR-FILE (\S+)\n(.*?)ANCHOR-END \1", text, re.S):
-        data = bytes(int(h, 16) for h in re.findall(r"\b[0-9a-f]{2}\b", body))
-        open(os.path.join(OUT, name), "wb").write(data)
+    """Device evidence, only under fixed names, into OUT/device (see anchor_artifacts)."""
+    extract(os.path.join(OUT, "console.log"), os.path.join(OUT, "device"))
 
 
 def make(ek, secret, name, out):
@@ -54,12 +59,21 @@ def hexlines(data):
 def challenge():
     artifacts()
     p = lambda n: os.path.join(OUT, n)
-    name = subprocess.run(CRED + ["name", p("ak.pub")], capture_output=True, text=True).stdout.strip()
-    subprocess.run(CRED + ["wrongek", p("ek.pub"), p("wrong-ek.pub")], capture_output=True)
+    d = lambda n: os.path.join(OUT, "device", n)
+    name = subprocess.run(CRED + ["name", d("ak.pub")], capture_output=True, text=True).stdout.strip()
+    subprocess.run(CRED + ["wrongek", d("ek.pub"), p("wrong-ek.pub")], capture_output=True)
     log("AK name %s" % name)
-    good = make(p("ek.pub"), p("secret.bin"), name, p("cred.bin"))
+    # A fresh nonce, made now: the device cannot have known it before it booted.
+    nonce = os.urandom(16).hex()
+    open(p("nonce.hex"), "w").write(nonce)
+    good = make(d("ek.pub"), p("secret.bin"), name, p("cred.bin"))
     wrong = make(p("wrong-ek.pub"), p("secret-wrong.bin"), name, p("cred-wrong.bin"))
-    return hexlines(good) + "ANCHOR-CRED-NEXT\n" + hexlines(wrong) + "ANCHOR-CRED-END\n"
+    def blob(n):
+        return open(p(n), "rb").read() if os.path.exists(p(n)) else b""
+    return (hexlines(good) + "ANCHOR-CRED-NEXT\n" + hexlines(wrong)
+            + "ANCHOR-PCR9-NEXT\n" + hexlines(blob("release-pcr9.bin"))
+            + "ANCHOR-PCR4-NEXT\n" + hexlines(blob("release-pcr4.bin"))
+            + "ANCHOR-NONCE-NEXT\n" + nonce + "\n" + "ANCHOR-CRED-END\n")
 
 
 srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

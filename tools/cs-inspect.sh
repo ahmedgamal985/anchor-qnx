@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # Collects facts from Cloud Shell and publishes them to the cs-out branch:
-# which QNX packages are accessible with this license, and which package ships
-# the QEMU Arm virt start-up code (startup-qemu-virt).
+# how mkqnximage runs mkifs, and the head of the IFS build file it generates.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CLT=/tmp/qnxinstall/qnxsoftwarecenter/qnxsoftwarecenter_clt
-O=/tmp/inspect7
+O=/tmp/inspect9
 rm -rf "$O" && mkdir -p "$O"
-"$CLT" -listAccessible > "$O/accessible.txt" 2>&1
-"$CLT" -listQuery qemu > "$O/query-qemu.txt" 2>&1
-"$CLT" -listQuery virt > "$O/query-virt.txt" 2>&1
-"$CLT" -fileSearch "path=startup-qemu-virt" > "$O/filesearch.txt" 2>&1
-"$CLT" -fileSearch "path=aarch64le/boot/sys/startup-qemu-virt,baseline=com.qnx.qnx800" > "$O/filesearch2.txt" 2>&1
-grep -iE "qemu|virt|bsp" "$O/accessible.txt" | head -60 > "$O/accessible-qemu.txt"
+MK=$HOME/qnx800/host/common/mkqnximage
+grep -rn -B3 -A6 "mkifs" "$MK" 2>/dev/null | grep -v "^Binary" | head -80 > "$O/mkifs-calls.txt"
+head -30 /tmp/anchor-image-uefi/output/build/ifs.build > "$O/ifs-build-head.txt" 2>&1
+grep -n "image=\|virtual=" /tmp/anchor-image-uefi/output/build/ifs.build >> "$O/ifs-build-head.txt" 2>&1
+ls /tmp/anchor-image-uefi/local/snippets > "$O/local-snippets.txt" 2>&1
+grep -rn "\.custom\|snippets" "$MK/mkqnximage" 2>/dev/null | head -30 > "$O/snippet-handling.txt"
 bash "$ROOT/tools/cs-push.sh" "$O"

@@ -31,12 +31,15 @@ build() {   # name, sources..., then -- libs
     fi
 }
 
-build devtpm-tis "$ROOT/qnx/devtpm-tis/devtpm_tis.c" "$ROOT/core/tis_core.c" -- -lslog2
+build devtpm-tis "$ROOT/qnx/devtpm-tis/devtpm_tis.c" "$ROOT/core/tis_core.c" \
+      "$ROOT/core/tpm2_cmd.c" -- -lslog2
+# Measure-then-exec through one descriptor where the C library has fexecve().
+FEX=(); grep -q fexecve "$QNX_TARGET/usr/include/unistd.h" 2>/dev/null && FEX=(-DANCHOR_HAVE_FEXECVE)
 build anchor-measure "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" \
-      "$ROOT/core/tpm2_cmd.c" -- -lsocket
+      "$ROOT/core/tpm2_cmd.c" "${FEX[@]}" -- -lsocket
 build anchor-unhex "$ROOT/apps/anchor-unhex/anchor_unhex.c"
 build anchor-fetch "$ROOT/apps/anchor-fetch/anchor_fetch.c" -- -lsocket
-build libtcti-tis.so.1 "$ROOT/qnx/tcti-tis/tcti_tis.c" "$ROOT/core/tis_core.c" \
+build libtcti-tis.so.1 "$ROOT/qnx/tcti-tis/tcti_tis.c" "$ROOT/core/tis_core.c" "$ROOT/core/tpm2_cmd.c" \
       -- -shared -fPIC -Wl,-soname,libtcti-tis.so.1
 
 if [ $status -ne 0 ]; then

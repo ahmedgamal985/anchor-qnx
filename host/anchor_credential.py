@@ -20,12 +20,13 @@ AK_PUB and EK_PUB are TPM2B_PUBLIC files as written by tpm2_createek -u and
 tpm2_readpublic -o. EK_CERT is DER (tpm2_nvread) or PEM.
 Every check prints PASS/FAIL lines; the exit code is 0 only if all pass.
 """
+import datetime
 import hashlib
 import struct
 import sys
 
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
@@ -50,24 +51,23 @@ class Public:
         self.tpmt = blob[2:]
         b, o = self.tpmt, 0
 
-        def u16():
+        # The device controls every byte: each read checks the length first.
+        def take(n):
             nonlocal o
-            v = struct.unpack(">H", b[o:o + 2])[0]
-            o += 2
-            return v
-
-        def u32():
-            nonlocal o
-            v = struct.unpack(">I", b[o:o + 4])[0]
-            o += 4
-            return v
-
-        def tpm2b():
-            nonlocal o
-            n = u16()
+            if o + n > len(b):
+                raise ValueError("truncated TPMT_PUBLIC")
             v = b[o:o + n]
             o += n
             return v
+
+        def u16():
+            return struct.unpack(">H", take(2))[0]
+
+        def u32():
+            return struct.unpack(">I", take(4))[0]
+
+        def tpm2b():
+            return take(u16())
 
         self.type, self.name_alg, self.attrs = u16(), u16(), u32()
         self.auth_policy = tpm2b()
@@ -150,6 +150,24 @@ def verify_issued_by(cert, issuer):
         raise ValueError("unsupported issuer key type")
 
 
+def is_ca(cert):
+    """An issuer must be marked as a CA (basicConstraints cA=TRUE)."""
+    try:
+        return bool(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
+    except x509.ExtensionNotFound:
+        return False
+
+
+def valid_now(cert):
+    """The certificate's validity period includes the current time."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = getattr(cert, "not_valid_before_utc", None) or \
+        cert.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+    end = getattr(cert, "not_valid_after_utc", None) or \
+        cert.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+    return start <= now <= end
+
+
 def cmd_name(ak_pub):
     print(load_public(ak_pub).name().hex())
     return 0
@@ -164,9 +182,11 @@ def cmd_ak(ak_pub, out_pem):
     r.check(ak.attrs & (RESTRICTED | SIGN) == (RESTRICTED | SIGN) and not ak.attrs & DECRYPT,
             "attestation key is a restricted signing key (it signs only TPM-made quotes)",
             ak.desc)
+    if not r.ok:   # never hand the verifier a key that failed its checks
+        return 1
     open(out_pem, "wb").write(ak.key.public_bytes(serialization.Encoding.PEM,
                                                   serialization.PublicFormat.SubjectPublicKeyInfo))
-    return 0 if r.ok else 1
+    return 0
 
 
 def cmd_ekcert(cert_path, ek_pub, *ca_paths):
@@ -177,7 +197,7 @@ def cmd_ekcert(cert_path, ek_pub, *ca_paths):
     cur, depth, linked = cert, 0, False
     while depth < 5:
         issuer = next((c for c in chain if c.subject == cur.issuer), None)
-        if issuer is None:
+        if issuer is None or not is_ca(issuer) or not valid_now(issuer):
             break
         try:
             verify_issued_by(cur, issuer)
@@ -188,7 +208,7 @@ def cmd_ekcert(cert_path, ek_pub, *ca_paths):
             linked = True
             break
         cur = issuer
-    r.check(linked, "EK certificate chains to the trusted TPM manufacturer CA",
+    r.check(linked and valid_now(cert), "EK certificate chains to the trusted TPM manufacturer CA",
             "%d signature(s) checked, issuer: %s" % (depth, cert.issuer.rfc4514_string()))
     same = cert.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo) == ek.public_der()
@@ -223,7 +243,7 @@ def main(argv):
         return 2
     try:
         return fn(*args)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, UnsupportedAlgorithm) as e:
         print("FAIL  %s" % e)
         return 2
 

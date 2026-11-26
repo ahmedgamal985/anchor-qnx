@@ -11,7 +11,10 @@ Checks, in order (any failure means "not trusted"):
   3. the quoted PCR digest equals what the event log replays to
      (so the log was not edited after the fact); the log can be Anchor's
      JSON lines or a standard TCG binary event log,
-  4. every measured file in the log is on the allowlist with the same hash.
+  4. with --fw-pcr4, the firmware's PCR 4 (its measurement of the boot
+     image, taken before the image ran) equals the release reference,
+  5. the measured files are exactly the release image's files: each on the
+     allowlist with the same hash, none missing, none twice, none unknown.
 
 Inputs come from tpm2-tools on the device:
   tpm2_createak ... -f pem -u ak.pem         (AK public key, PEM)
@@ -20,6 +23,7 @@ Inputs come from tpm2-tools on the device:
 Usage:
   anchor_verify.py --ak ak.pem --msg quote.msg --sig quote.sig --nonce HEX \
                    --log anchor-events.bin --allow allowlist.json [--pcr 10] [--json]
+                   [--fw-pcr4 device-pcr4.bin --fw-ref release-pcr4.bin]
 Exit code: 0 trusted, 1 not trusted, 2 bad input.
 
 Needs: python3, the 'cryptography' package.
@@ -163,7 +167,13 @@ def load_events(path: str) -> tuple:
     starts with its Spec ID event, whose first field (PCR 0) is four zero bytes."""
     data = open(path, "rb").read()
     if data[:1] == b"{" or not data.strip():
-        return [json.loads(l) for l in data.decode("utf-8").splitlines() if l.strip()], "json"
+        events = [json.loads(l) for l in data.decode("utf-8").splitlines() if l.strip()]
+        for e in events:   # the device wrote this file: check every field's type
+            if not (isinstance(e, dict) and type(e.get("pcr")) is int and isinstance(e.get("alg"), str)
+                    and isinstance(e.get("path"), str) and isinstance(e.get("digest"), str)
+                    and len(e["digest"]) == 64 and all(c in "0123456789abcdefABCDEF" for c in e["digest"])):
+                raise ValueError("malformed event in JSON log: %.80r" % (e,))
+        return events, "json"
     return parse_tcg_log(data), "tcg"
 
 
@@ -176,7 +186,7 @@ def replay(events: list, pcr: int) -> bytes:
 
 
 def check(args) -> dict:
-    report = {"trusted": False, "checks": [], "changed": [], "unknown": []}
+    report = {"trusted": False, "checks": [], "changed": [], "unknown": [], "missing": []}
 
     def step(name, ok, detail=""):
         report["checks"].append({"check": name, "ok": ok, "detail": detail})
@@ -196,33 +206,56 @@ def check(args) -> dict:
                 "nonce " + q["nonce"].hex()):
         return report
 
-    if q["selection"] != [(TPM_ALG_SHA256, [args.pcr])]:
+    if args.fw_pcr4 and args.pcr == 4:
+        raise ValueError("PCR 4 is the firmware's; measure the boot image into another PCR")
+    want_sel = sorted({4, args.pcr}) if args.fw_pcr4 else [args.pcr]
+    if q["selection"] != [(TPM_ALG_SHA256, want_sel)]:
         step("quote covers the measurement PCR", False, "selection %s" % q["selection"])
         return report
 
     events, fmt = load_events(args.log)
     report["log_format"] = fmt
+    measured = [e for e in events if e.get("pcr") == args.pcr]
     expected_pcr = replay(events, args.pcr)
-    expected_digest = hashlib.sha256(expected_pcr).digest()
+    # With --fw-pcr4, the quote covers PCR 4 (the firmware's measurement of the
+    # boot image, taken before the image ran) and the measurement PCR; the
+    # device reports its PCR 4 value and the quote's digest binds it.
+    fw = open(args.fw_pcr4, "rb").read() if args.fw_pcr4 else b""
+    if args.fw_pcr4 and len(fw) != 32:
+        raise ValueError("--fw-pcr4 must hold one SHA-256 PCR value (32 bytes)")
+    expected_digest = hashlib.sha256(fw + expected_pcr).digest()
     if not step("event log matches the quoted PCR (log not edited)",
                 q["pcr_digest"] == expected_digest,
                 "%s log, pcr%d replays to %s" % ("TCG binary" if fmt == "tcg" else "JSON",
                                                  args.pcr, expected_pcr.hex()[:16] + "...")):
         return report
+    fw_ok = True
+    if args.fw_pcr4:
+        # Not an early return: the file comparison below still names what changed.
+        ref = open(args.fw_ref, "rb").read() if args.fw_ref else b""
+        fw_ok = step("firmware measured the release boot image before it ran (PCR 4)",
+                     len(ref) == 32 and fw == ref, "PCR 4 " + fw.hex()[:16] + "...")
 
     allow = json.load(open(args.allow, encoding="utf-8"))
-    for e in events:
-        if e.get("pcr") != args.pcr:
-            continue
+    if not isinstance(allow, dict) or not all(isinstance(v, str) for v in allow.values()):
+        raise ValueError("allowlist must map paths to SHA-256 hex digests")
+    seen = set()
+    for e in measured:
         want = allow.get(e["path"])
-        if want is None:
+        if e["path"] in seen:
+            report["unknown"].append({"path": e["path"], "digest": e["digest"], "why": "measured twice"})
+        elif want is None:
             report["unknown"].append({"path": e["path"], "digest": e["digest"]})
         elif want.lower() != e["digest"].lower():
             report["changed"].append({"path": e["path"], "expected": want, "measured": e["digest"]})
-    ok = not report["changed"] and not report["unknown"]
-    detail = "%d files measured" % sum(1 for e in events if e.get("pcr") == args.pcr)
-    step("every measured file is on the allowlist", ok, detail)
-    report["trusted"] = ok
+        seen.add(e["path"])
+    # Every release file must have been measured: a device that skips a file,
+    # or measures nothing at all, is not the release image.
+    report["missing"] = sorted(set(allow) - seen)
+    ok = bool(measured) and not report["changed"] and not report["unknown"] and not report["missing"]
+    detail = "%d files measured, %d expected" % (len(measured), len(allow))
+    step("measured files are exactly the release image's files", ok, detail)
+    report["trusted"] = ok and fw_ok
     return report
 
 
@@ -231,11 +264,13 @@ def main() -> int:
     for name in ("ak", "msg", "sig", "nonce", "log", "allow"):
         p.add_argument("--" + name, required=True)
     p.add_argument("--pcr", type=int, default=10)
+    p.add_argument("--fw-pcr4", help="the device's PCR 4 value (32 bytes) to check with the quote")
+    p.add_argument("--fw-ref", help="reference PCR 4 of the release image (32 bytes)")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
     args = p.parse_args()
     try:
         report = check(args)
-    except (OSError, ValueError, json.JSONDecodeError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print("anchor-verify: bad input: %s" % e, file=sys.stderr)
         return 2
 
@@ -249,7 +284,9 @@ def main() -> int:
             print("CHANGED  %s\n         expected %s\n         measured %s"
                   % (c["path"], c["expected"], c["measured"]))
         for u in report["unknown"]:
-            print("UNKNOWN  %s  %s" % (u["path"], u["digest"]))
+            print("UNKNOWN  %s  %s%s" % (u["path"], u["digest"], ("  (" + u["why"] + ")") if "why" in u else ""))
+        for m in report.get("missing", []):
+            print("MISSING  %s" % m)
         print("\nTRUSTED" if report["trusted"] else "\nNOT TRUSTED")
     return 0 if report["trusted"] else 1
 

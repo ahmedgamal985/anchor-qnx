@@ -10,9 +10,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The same values as the TSS headers; defined here only when those are absent. */
+#ifndef TPM2_RC_SUCCESS
 #define TPM2_RC_SUCCESS     0x000u
+#endif
+#ifndef TPM2_RC_INITIALIZE
 #define TPM2_RC_INITIALIZE  0x100u
+#endif
+#ifndef TPM2_ALG_SHA256
 #define TPM2_ALG_SHA256     0x000Bu
+#endif
 
 /*
  * Sends one command and receives its response. Returns the response length,
@@ -30,6 +37,14 @@ typedef struct tpm2_conn {
 long tpm2_startup_clear(tpm2_conn_t *c);
 long tpm2_pcr_extend_sha256(tpm2_conn_t *c, unsigned pcr, const uint8_t digest[32]);
 long tpm2_pcr_read_sha256(tpm2_conn_t *c, unsigned pcr, uint8_t out[32]);
+
+/*
+ * When no firmware started the TPM (TPM2_Startup returned success, not
+ * TPM_RC_INITIALIZE), the platform hierarchy still has an empty password and
+ * any client could use it (TPM2_Clear, removing the EK certificate). This sets
+ * it to 32 random bytes from the TPM that nobody keeps, as firmware does.
+ */
+long tpm2_lock_platform(tpm2_conn_t *c);
 
 const char *tpm2_rc_name(long rc);
 

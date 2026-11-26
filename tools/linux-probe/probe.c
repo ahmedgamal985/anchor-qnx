@@ -20,6 +20,7 @@
 
 #include "../../core/sha256.h"
 #include "../../core/tis_core.h"
+#include "../../core/tpm2_cmd.h"
 
 /* Physical address of the TPM registers: 0xFED40000 on x86 (ISA tpm-tis),
    0x0C000000 on the QEMU Arm virt board (sysbus tpm-tis-device). */
@@ -71,6 +72,14 @@ static long run(const uint8_t *cmd, size_t len, size_t *rlen)
     if (rc != TIS_OK)
         return rc;
     return (long)tis_be32(rsp + 6);
+}
+
+/* tpm2_cmd transport over the TIS core. */
+static long probe_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *out, size_t cap)
+{
+    size_t n = 0;
+    (void)ctx;
+    return tis_transmit(&dev, cmd, len, out, cap, &n) == TIS_OK ? (long)n : -1;
 }
 
 static void hex(const char *label, const uint8_t *p, size_t n)
@@ -135,6 +144,24 @@ static int run_probe(void)
     static const uint8_t startup[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x44, 0x00,0x00 };
     rc = run(startup, sizeof startup, &n);
     CHECK(rc == 0 || rc == 0x100, "TPM2_Startup(CLEAR): rc 0x%lx", rc);
+
+    /* If we, not firmware, started the TPM, the platform hierarchy still has an
+       empty password; Anchor's drivers lock it. Afterwards TPM2_Clear with the
+       empty platform password must be refused. */
+    if (rc == 0) {
+        tpm2_conn_t conn = { probe_xfer, NULL };
+        long lk = tpm2_lock_platform(&conn);
+        uint8_t clr[27];
+        put16(clr, 0x8002); put32(clr + 2, sizeof clr); put32(clr + 6, 0x126);  /* TPM2_Clear */
+        put32(clr + 10, 0x4000000C);                                      /* TPM_RH_PLATFORM */
+        put32(clr + 14, 9); put32(clr + 18, 0x40000009);
+        put16(clr + 22, 0); clr[24] = 0; put16(clr + 25, 0);              /* empty password */
+        long cr = run(clr, sizeof clr, &n);
+        CHECK(lk == 0 && cr != 0, "platform hierarchy locked after our Startup "
+              "(lock rc 0x%lx; TPM2_Clear with the empty platform password refused: rc 0x%lx)", lk, cr);
+    } else {
+        printf("     (firmware started the TPM and owns the platform hierarchy)\n");
+    }
 
     /* TPM2_GetCapability(TPM_PROPERTIES, TPM_PT_MANUFACTURER) */
     uint8_t cap[22];

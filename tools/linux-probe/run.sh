@@ -26,7 +26,7 @@ fi
 
 # 2. The probe, built static.
 gcc -std=c11 -O2 -Wall -Wextra -Werror -static \
-    "$ROOT/tools/linux-probe/probe.c" "$ROOT/core/tis_core.c" "$ROOT/core/sha256.c" \
+    "$ROOT/tools/linux-probe/probe.c" "$ROOT/core/tis_core.c" "$ROOT/core/sha256.c" "$ROOT/core/tpm2_cmd.c" \
     -o probe
 
 # 3. An initramfs: busybox, the probe and an init script.

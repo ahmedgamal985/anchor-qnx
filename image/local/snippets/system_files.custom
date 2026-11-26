@@ -23,5 +23,4 @@
 [perms=0444] etc/anchor/model.bin=@ANCHOR_IMAGE@/model.bin
 [perms=0444] etc/anchor/evil-model.bin=@ANCHOR_IMAGE@/evil-model.bin
 [perms=0444] etc/anchor/approved-pcr11.bin=@ANCHOR_IMAGE@/approved-pcr11.bin
-[perms=0444] etc/anchor/nonce=@ANCHOR_IMAGE@/nonce
 [perms=0444] etc/anchor/platform=@ANCHOR_IMAGE@/platform

@@ -17,6 +17,8 @@
 #   9. accepts the same evidence as a standard TCG binary event log, which
 #      tpm2_eventlog (tpm2-tools) independently replays to the PCR value the
 #      TPM holds, and catches an edit to that binary log.
+#  10. renders the decision as an HTML attestation report page, for a trusted
+#      and for a tampered device.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -116,6 +118,14 @@ EOF
 out=$(verify "$N1" --log "$W/events-edited.bin")
 echo "$out" | grep -q "FAIL  event log matches" && ok "edited TCG binary event log is caught" \
     || { bad "edited TCG log"; echo "$out"; }
+# The attestation report page says the same thing the verifier does.
+report() {      # $1 = nonce, $2 = output page
+    verify "$1" --log "$W/events.bin" --json > "$W/verify.json"
+    python3 "$ROOT/host/anchor_report.py" --verify "$W/verify.json" --log "$W/events.bin" \
+        --allow "$W/allow.json" --pcr 10 --title "host test device" --out "$2" > /dev/null
+}
+report "$N1" "$W/report-trusted.html" && grep -q '"verdict ok">TRUSTED' "$W/report-trusted.html" \
+    && ok "attestation report page shows the trusted device as TRUSTED" || bad "trusted report page"
 
 # 4. Replay: same quote, verifier's new nonce.
 N2=$(head -c 16 /dev/urandom | xxd -p)
@@ -131,6 +141,29 @@ open(sys.argv[1], "w").write("".join(json.dumps(l) + "\n" for l in lines))
 EOF
 out=$(verify "$N1"); echo "$out" | grep -q "FAIL  event log matches" && ok "edited event log is caught" || { bad "edited log"; echo "$out"; }
 cp "$W/events.orig" "$W/events.jsonl"
+
+# 11. Incomplete evidence: a device that skips a release file, and one that
+#     measures nothing at all (PCR 10 stays zero, the log is empty). Both logs
+#     replay correctly to their quotes; neither device is the release image.
+partial_device() {   # $@ = files to measure (may be none)
+    start_tpm
+    rm -f "$W/events.jsonl" "$W/events.bin"; : > "$W/events.jsonl"
+    [ $# -gt 0 ] && { "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 10 -l "$W/events.jsonl" \
+        -b "$W/events.bin" "$@" || return 1; }
+    quiet tpm2_createek -c "$W/ek.ctx" -G ecc -u "$W/ek.pub"; flush
+    quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak.pem" -f pem; flush
+}
+partial_device "$W/image/procnto" "$W/image/ecall" "$W/image/model.bin"
+N4=$(head -c 16 /dev/urandom | xxd -p); quote "$N4"
+out=$(verify "$N4")
+[ $? -eq 1 ] && echo "$out" | grep -q "MISSING  $W/image/infotainment" \
+    && ok "a device that skips a release file is NOT TRUSTED and the file is named" \
+    || { bad "skipped file"; echo "$out"; }
+partial_device
+N5=$(head -c 16 /dev/urandom | xxd -p); quote "$N5"
+out=$(verify "$N5")
+[ $? -eq 1 ] && echo "$out" | grep -q "PASS  event log matches" && echo "$out" | grep -q "NOT TRUSTED" \
+    && ok "a device that measured nothing is NOT TRUSTED" || { bad "empty evidence"; echo "$out"; }
 
 # 5. Quote checked against a different key.
 openssl ecparam -name prime256v1 -genkey -noout -out "$W/other.key" 2>/dev/null
@@ -149,6 +182,10 @@ if [ $? -eq 1 ] && echo "$out" | grep -q "CHANGED  $W/image/model.bin"; then
 else
     bad "swapped model"; echo "$out"
 fi
+report "$N3" "$W/report-tampered.html"
+grep -q '"verdict bad">NOT TRUSTED' "$W/report-tampered.html" \
+    && grep -q "CHANGED</span></td><td class=\"path\">$W/image/model.bin" "$W/report-tampered.html" \
+    && ok "attestation report page shows NOT TRUSTED and names the swapped model" || bad "tampered report page"
 
 # 7. Attested AI model loading: a credential sealed to PCR 11 (the model's PCR)
 #    unseals only while the approved model was measured.
