@@ -43,7 +43,7 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 - A Python verifier using the `cryptography` library: ECDSA quote signatures, event log replay,
   EK certificate chains, TPM public area parsing and name computation.
 - One script builds the image, boots it in QEMU with swtpm, runs the on-target self-test,
-  answers the device's credential challenge over the serial console and verifies everything
+  serves the device's credential challenge over the network and verifies everything
   from the host. CI runs everything that does not need the QNX SDP.
 
 ## Challenges we ran into
