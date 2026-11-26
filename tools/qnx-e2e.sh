@@ -113,20 +113,24 @@ fi
 # process does and writes a policy (the self-test prints it). SECPOL=secure
 # POLICY=file: the system runs under that policy; tabrm runs as type tabrm_t.
 SECPOL_ARGS=()
+# anchor.secpol names QEMU x86_64's TPM window; use this board's.
+anchor_policy() {
+    sed "s|4275306496-4275326975|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" "$ROOT/image/secpol/anchor.secpol"
+}
 if [ -n "${SECPOL:-}" ]; then
     sed -i 's|^on -A [^ ]* tabrm|on -T tabrm_t tabrm|' "$IMG/local/snippets/ifs_start.custom"
     SECPOL_ARGS=(--secpol="$SECPOL")
     if [ "$SECPOL" = secure ]; then
         # Base system (from secpolgenerate) + Anchor's policy + the test console.
         POLICY="${POLICY:-$A/system.secpol}"
-        [ -f "$POLICY" ] || cat "$ROOT/image/secpol/qemu-base.secpol" "$ROOT/image/secpol/anchor.secpol" \
-            "$ROOT/image/secpol/selftest-console.secpol" > "$POLICY"
+        [ -f "$POLICY" ] || { cat "$ROOT/image/secpol/qemu-base.secpol"; anchor_policy
+            cat "$ROOT/image/secpol/selftest-console.secpol"; } > "$POLICY"
         SECPOL_ARGS+=(--policy="$(cd "$(dirname "$POLICY")" && pwd)/$(basename "$POLICY")")
     fi
     say "SECPOL: $SECPOL ${POLICY:-}"
 fi
 # Anchor's policy must compile with QNX's compiler on top of the base system.
-cat "$ROOT/image/secpol/qemu-base.secpol" "$ROOT/image/secpol/anchor.secpol" > "$OUT/production.secpol"
+{ cat "$ROOT/image/secpol/qemu-base.secpol"; anchor_policy; } > "$OUT/production.secpol"
 secpolcompile -o "$OUT/production-secpol.bin" "$OUT/production.secpol" > "$OUT/secpolcompile.log" 2>&1 \
     && say "HOST PASS Anchor's security policy compiles with QNX's secpolcompile" \
     || { say "HOST FAIL secpolcompile"; head -10 "$OUT/secpolcompile.log" | tee -a "$SUM"; }
