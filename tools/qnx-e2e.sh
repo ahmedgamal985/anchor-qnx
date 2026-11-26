@@ -38,14 +38,19 @@ for t in qemu-system-x86_64 swtpm; do
 done
 python3 -c "import cryptography" 2>/dev/null || python3 -m pip install -q --user cryptography > "$OUT/pip.log" 2>&1
 
+# shellcheck disable=SC1091
+source "$SDP/qnxsdp-env.sh" > /dev/null
+A="$IMG/anchor"
+if [ "${REUSE_IMAGE:-0}" = 1 ] && [ -f "$IMG/output/ifs.bin" ]; then
+    # Boot the very same image again (e.g. to check which measurements are stable).
+    NONCE=$(cat "$A/nonce")
+    say "IMAGE reused: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
+else
 # ---- 1. build
 bash "$ROOT/tools/qnx-build.sh" | tee -a "$SUM" || { say "STOP: build failed"; exit 1; }
 
 # ---- 2. image
-# shellcheck disable=SC1091
-source "$SDP/qnxsdp-env.sh" > /dev/null
 rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
-A="$IMG/anchor"
 cp "$ROOT/image/anchor-tabrm.cfg" "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
 head -c 300000 /dev/urandom > "$A/model.bin"
 head -c 300000 /dev/urandom > "$A/evil-model.bin"
@@ -65,6 +70,7 @@ if [ ! -f "$IMG/output/ifs.bin" ]; then
     say "STOP: image build failed"; tail -30 "$OUT/mkqnximage.log" | tee -a "$SUM"; exit 1
 fi
 say "IMAGE built: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
+fi
 
 # Allowlist = the exact files inside the IFS that QEMU will boot.
 rm -rf "$OUT/ifs" && mkdir -p "$OUT/ifs"
