@@ -100,20 +100,24 @@ def main() -> int:
         rows.append((0, p, "", allow.get(p, ""), "missing"))
     rows.sort(key=lambda r: (r[0], r[1]))
 
+    fw = [c for c in rep["checks"] if "(PCR 4)" in c["check"]]
+    pcrs = "PCR 4 and PCR %d" % a.pcr if fw else "PCR %d" % a.pcr
     out = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
            '<title>Anchor attestation</title><style>%s</style></head><body><main>' % CSS,
            '<h1>Anchor attestation report</h1>',
-           '<p class="sub">%s &middot; evidence: TPM 2.0 quote over PCR %d, %s event log</p>'
-           % (html.escape(a.title), a.pcr, "TCG binary" if fmt == "tcg" else "JSON")]
+           '<p class="sub">%s &middot; evidence: TPM 2.0 quote over %s, %s event log</p>'
+           % (html.escape(a.title), pcrs, "TCG binary" if fmt == "tcg" else "JSON")]
     why = ""
     if not trusted:
-        parts = []
+        parts = ["firmware PCR 4 is not the release image's"] if fw and not fw[0]["ok"] else []
         for n, what in ((len(unknown), "unknown file"), (len(changed), "changed file"),
                         (len(missing), "missing file")):
             if n:
                 parts.append("%d %s%s" % (n, what, "" if n == 1 else "s"))
-        failed = [c["check"] for c in rep["checks"] if not c["ok"]]
+        failed = [c["detail"] if c.get("detail", "").startswith("ROLLBACK") else c["check"]
+                  for c in rep["checks"] if not c["ok"]]
+        parts += [f for f in failed if f.startswith("ROLLBACK")]
         why = ", ".join(parts) or (chain_failed[0] if chain_failed else failed[0] if failed else "")
     out.append('<div class="verdict %s">%s<small>%s</small></div>'
                % ("ok" if trusted else "bad", "TRUSTED" if trusted else "NOT TRUSTED",
