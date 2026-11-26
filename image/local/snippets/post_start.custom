@@ -1,0 +1,4 @@
+# Anchor: run the on-target self-test once the system is up (QEMU test images only).
+if [ -x /system/bin/anchor-selftest.sh ]; then
+    /system/bin/anchor-selftest.sh
+fi

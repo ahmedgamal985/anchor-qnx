@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Anchor end-to-end on QNX OS 8.0:
+#   1. builds the QNX programs (TIS TCTI module, measurement tool),
+#   2. builds a QNX 8.0 x86_64 image with QNX's TPM stack (tabrm + tss2 +
+#      tpm2-tools) wired to Anchor's TCTI, boot-time measurement and a self-test,
+#   3. boots it in QEMU with a software TPM 2.0 (swtpm) on the tpm-tis device,
+#   4. collects the on-target self-test results and artifacts from the console,
+#   5. verifies the TPM quote from the host and checks tamper detection.
+# Results: build/qnx-e2e/summary.txt and console.log. Exit 0 only if all pass.
+#
+# Needs: QNX SDP 8.0 (~/qnx800), qemu-system-x86, swtpm, python3-cryptography.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SDP="${QNX_SDP:-$HOME/qnx800}"
+# Large, throw-away files (image, extracted IFS, TPM state) go to /tmp; Cloud
+# Shell's home is only 5 GB. The results are copied to build/qnx-e2e at the end.
+OUT="${E2E_WORK:-/tmp/anchor-qnx-e2e}"
+IMG="${E2E_IMAGE:-/tmp/anchor-image}"
+RES="$ROOT/build/qnx-e2e"
+trap 'mkdir -p "$RES"; cp -f "$OUT"/summary.txt "$OUT"/console.txt "$OUT"/verify-*.txt \
+      "$OUT"/allow.json "$OUT"/events.jsonl "$OUT"/mkqnximage.log "$RES"/ 2>/dev/null' EXIT
+BIN="$ROOT/build/qnx"
+TIMEOUT="${TIMEOUT:-900}"
+rm -rf "$OUT" && mkdir -p "$OUT"
+SUM="$OUT/summary.txt"; : > "$SUM"
+say() { echo "$*" | tee -a "$SUM"; }
+
+# ---- tools on the host
+for t in qemu-system-x86_64 swtpm; do
+    command -v $t >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+        qemu-system-x86 swtpm swtpm-tools > "$OUT/apt.log" 2>&1; break; }
+done
+python3 -c "import cryptography" 2>/dev/null || python3 -m pip install -q --user cryptography > "$OUT/pip.log" 2>&1
+
+# ---- 1. build
+bash "$ROOT/tools/qnx-build.sh" | tee -a "$SUM" || { say "STOP: build failed"; exit 1; }
+
+# ---- 2. image
+# shellcheck disable=SC1091
+source "$SDP/qnxsdp-env.sh" > /dev/null
+rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
+A="$IMG/anchor"
+cp "$ROOT/image/anchor-tabrm.cfg" "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
+head -c 300000 /dev/urandom > "$A/model.bin"
+head -c 300000 /dev/urandom > "$A/evil-model.bin"
+NONCE=$(head -c 16 /dev/urandom | od -An -v -tx1 | tr -d ' \n'); printf '%s' "$NONCE" > "$A/nonce"
+python3 - "$A" <<'EOF'
+import hashlib, pathlib, sys
+a = pathlib.Path(sys.argv[1])
+d = hashlib.sha256((a / "model.bin").read_bytes()).digest()
+(a / "approved-pcr11.bin").write_bytes(hashlib.sha256(bytes(32) + d).digest())
+EOF
+for f in "$ROOT"/image/local/snippets/*; do
+    sed -e "s|@ANCHOR_BUILD@|$BIN|g" -e "s|@ANCHOR_IMAGE@|$A|g" "$f" > "$IMG/local/snippets/$(basename "$f")"
+done
+( cd "$IMG" && mkqnximage --type=qemu --arch=x86_64 --graphics=no --ssh-ident=none \
+      --hostname=anchor --noprompt --force --build ) > "$OUT/mkqnximage.log" 2>&1
+if [ ! -f "$IMG/output/ifs.bin" ]; then
+    say "STOP: image build failed"; tail -30 "$OUT/mkqnximage.log" | tee -a "$SUM"; exit 1
+fi
+say "IMAGE built: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
+
+# Allowlist = the exact files inside the IFS that QEMU will boot.
+rm -rf "$OUT/ifs" && mkdir -p "$OUT/ifs"
+( cd "$OUT/ifs" && dumpifs -x "$IMG/output/ifs.bin" > "$OUT/dumpifs.log" 2>&1 )
+python3 - "$OUT/ifs" "$OUT/allow.json" <<'EOF'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+allow = {}
+for p in root.rglob("*"):
+    if p.is_file():
+        allow["/proc/boot/" + p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
+json.dump(allow, open(sys.argv[2], "w"), indent=1, sort_keys=True)
+print("allowlist: %d files" % len(allow))
+EOF
+
+# ---- 3. boot with a TPM
+pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null
+mkdir -p "$OUT/tpm"
+swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --ctrl type=unixio,path="$OUT/tpm/sock" \
+    --terminate --daemon --log file="$OUT/swtpm.log"
+for _ in $(seq 50); do [ -S "$OUT/tpm/sock" ] && break; sleep 0.1; done
+accel=(-cpu max); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+( cd "$IMG" && timeout "$TIMEOUT" qemu-system-x86_64 "${accel[@]}" -smp 2 -m 1G -nographic \
+    -kernel output/ifs.bin -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
+    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+    -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+    -chardev socket,id=chrtpm,path="$OUT/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm \
+    -device tpm-tis,tpmdev=tpm0 -serial mon:stdio ) < /dev/null > "$OUT/console.log" 2>&1 &
+QPID=$!
+start=$(date +%s)
+while kill -0 $QPID 2>/dev/null; do
+    grep -q "ANCHOR-SELFTEST-END" "$OUT/console.log" 2>/dev/null && break
+    [ $(( $(date +%s) - start )) -gt "$TIMEOUT" ] && break
+    sleep 2
+done
+sleep 1; pkill -f "qemu-system-x86_64.*$OUT/tpm/sock" 2>/dev/null; wait $QPID 2>/dev/null
+tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
+say "BOOT took $(( $(date +%s) - start )) s"
+grep -E "^---> Anchor|anchor-measure:" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR (PASS|FAIL|   )" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \
+    || { say "STOP: the self-test did not finish (see console.txt)"; tail -40 "$OUT/console.txt" | tee -a "$SUM"; exit 1; }
+
+# ---- 4. artifacts out of the console
+python3 - "$OUT/console.txt" "$OUT" <<'EOF'
+import pathlib, re, sys
+text = open(sys.argv[1], errors="replace").read()
+for name, body in re.findall(r"ANCHOR-FILE (\S+)\n(.*?)ANCHOR-END \1", text, re.S):
+    data = bytes(int(h, 16) for h in re.findall(r"\b[0-9a-f]{2}\b", body))
+    (pathlib.Path(sys.argv[2]) / name).write_bytes(data)
+    print("artifact %s: %d bytes" % (name, len(data)))
+EOF
+
+# ---- 5. verify from the host
+V="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --msg $OUT/quote.msg --sig $OUT/quote.sig --pcr 9 --allow $OUT/allow.json"
+if $V --nonce "$NONCE" --log "$OUT/events.jsonl" > "$OUT/verify-good.txt" 2>&1; then
+    say "HOST PASS QNX device is TRUSTED (quote over its boot image verifies)"
+else
+    say "HOST FAIL QNX device should be trusted"; cat "$OUT/verify-good.txt" | tee -a "$SUM"
+fi
+python3 - "$OUT/events.jsonl" "$OUT/events-edited.jsonl" <<'EOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+ev[len(ev) // 2]["digest"] = "00" * 32
+open(sys.argv[2], "w").write("".join(json.dumps(e) + "\n" for e in ev))
+EOF
+$V --nonce "$NONCE" --log "$OUT/events-edited.jsonl" > "$OUT/verify-edited.txt" 2>&1
+grep -q "FAIL  event log matches" "$OUT/verify-edited.txt" \
+    && say "HOST PASS edited QNX event log is caught" || say "HOST FAIL edited log not caught"
+$V --nonce "00$NONCE" --log "$OUT/events.jsonl" > "$OUT/verify-replay.txt" 2>&1
+grep -q "FAIL  quote is fresh" "$OUT/verify-replay.txt" \
+    && say "HOST PASS replayed QNX quote is rejected" || say "HOST FAIL replay not caught"
+
+p=$(grep -c "PASS" "$SUM"); f=$(grep -c "FAIL" "$SUM")
+say ""; say "TOTAL: $p passed, $f failed"
+[ "$f" -eq 0 ]

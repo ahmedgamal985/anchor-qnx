@@ -121,7 +121,8 @@ fi
 #    unseals only while the approved model was measured.
 seal_and_try() {   # $1 = model file; prints UNSEALED:<secret> or LOCKED
     start_tpm
-    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 11 -l "$W/model-events.jsonl" "$1" || { echo NOMEASURE; return; }
+    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 11 -l "$W/model-events.jsonl" "$1" > /dev/null \
+        || { echo NOMEASURE; return; }
     quiet tpm2_createprimary -C o -c "$W/prim.ctx"; flush
     # The policy is computed from the APPROVED model's PCR 11 value, not the current one.
     quiet tpm2_createpolicy --policy-pcr -l sha256:11 -f "$W/approved-pcr11.bin" -L "$W/pol.dat"

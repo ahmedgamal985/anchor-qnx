@@ -10,6 +10,8 @@
  *
  * Options:
  *   -d dev        TPM device (default /dev/tpm0)
+ *   -L lib[:cfg]  talk through a TSS2 TCTI library instead, e.g. QNX's TPM
+ *                 resource manager: -L /proc/boot/libtcti_tabrm.so.1
  *   -t host:port  talk to a swtpm TCP server instead (raw command channel; for tests)
  *   -p pcr        PCR to extend (default 10)
  *   -l log        event log to append to (default /var/log/anchor-events.jsonl)
@@ -24,6 +26,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #define _POSIX_C_SOURCE 200809L
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -86,6 +89,81 @@ static long tcp_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, si
     if (read_full(d->fd, rsp + 10, total - 10) != 0)
         return -1;
     return (long)total;
+}
+
+/*
+ * TSS2 TCTI transport. Only the standard, ABI-stable parts of the TCTI
+ * interface are declared here, so no TSS headers are needed to build this.
+ */
+typedef uint32_t tcti_rc_t;
+typedef struct tcti_common {
+    uint64_t  magic;
+    uint32_t  version;
+    tcti_rc_t (*transmit)(void *ctx, size_t size, const uint8_t *cmd);
+    tcti_rc_t (*receive)(void *ctx, size_t *size, uint8_t *rsp, int32_t timeout);
+    void      (*finalize)(void *ctx);
+} tcti_common_t;
+typedef struct tcti_info {
+    uint32_t    version;
+    const char *name, *description, *config_help;
+    tcti_rc_t (*init)(void *ctx, size_t *size, const char *config);
+} tcti_info_t;
+
+typedef struct tcti_ctx {
+    void          *lib;
+    tcti_common_t *tcti;
+} tcti_ctx_t;
+
+static long tcti_xfer(void *ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t cap)
+{
+    tcti_ctx_t *t = ctx;
+    size_t n = cap;
+
+    if (t->tcti->transmit(t->tcti, len, cmd) != 0)
+        return -1;
+    if (t->tcti->receive(t->tcti, &n, rsp, -1) != 0)
+        return -1;
+    return (long)n;
+}
+
+/* spec = "/path/libtcti.so[:config]" */
+static int open_tcti(const char *spec, tcti_ctx_t *t)
+{
+    char path[512];
+    const char *colon = strchr(spec, ':');
+    size_t plen = colon ? (size_t)(colon - spec) : strlen(spec), size = 0;
+    const tcti_info_t *(*info_fn)(void);
+    const tcti_info_t *info;
+
+    if (plen >= sizeof path)
+        return -1;
+    memcpy(path, spec, plen);
+    path[plen] = '\0';
+    t->lib = dlopen(path, RTLD_NOW);
+    if (!t->lib) {
+        fprintf(stderr, "anchor-measure: dlopen %s: %s\n", path, dlerror());
+        return -1;
+    }
+    *(void **)(&info_fn) = dlsym(t->lib, "Tss2_Tcti_Info");
+    if (!info_fn || !(info = info_fn()) || !info->init) {
+        fprintf(stderr, "anchor-measure: %s is not a TCTI library\n", path);
+        return -1;
+    }
+    const char *conf = colon ? colon + 1 : NULL;
+    if (info->init(NULL, &size, conf) != 0 || !(t->tcti = calloc(1, size)) ||
+        info->init(t->tcti, &size, conf) != 0) {
+        fprintf(stderr, "anchor-measure: TCTI %s failed to initialise\n", path);
+        return -1;
+    }
+    return 0;
+}
+
+static void close_tcti(tcti_ctx_t *t)
+{
+    if (t->tcti && t->tcti->finalize)
+        t->tcti->finalize(t->tcti);
+    free(t->tcti);
+    t->tcti = NULL;
 }
 
 /* The TPM device allows one opener; wait briefly if another measurement runs. */
@@ -244,21 +322,23 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    const char *dev = DEFAULT_DEV, *tcp = NULL, *log = DEFAULT_LOG;
+    const char *dev = DEFAULT_DEV, *tcp = NULL, *log = DEFAULT_LOG, *tcti = NULL;
     unsigned pcr = 10;
-    int exec_mode = 0, fail_open = 0, opt, fd, failures = 0;
+    int exec_mode = 0, fail_open = 0, opt, fd = -1, failures = 0;
     dev_ctx_t dctx;
+    tcti_ctx_t tctx = { NULL, NULL };
     tpm2_conn_t conn, *c = NULL;
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
-    const char *optstr = "+d:t:p:l:xFq";
+    const char *optstr = "+d:L:t:p:l:xFq";
 #else
-    const char *optstr = "d:t:p:l:xFq";   /* POSIX getopt (QNX) already stops there */
+    const char *optstr = "d:L:t:p:l:xFq";   /* POSIX getopt (QNX) already stops there */
 #endif
     while ((opt = getopt(argc, argv, optstr)) != -1) {
         switch (opt) {
         case 'd': dev = optarg; break;
+        case 'L': tcti = optarg; break;
         case 't': tcp = optarg; break;
         case 'p': pcr = (unsigned)strtoul(optarg, NULL, 0); break;
         case 'l': log = optarg; break;
@@ -271,14 +351,23 @@ int main(int argc, char **argv)
     if (optind >= argc || pcr > 23)
         usage();
 
-    fd = tcp ? open_tcp(tcp) : open_device(dev);
-    if (fd >= 0) {
-        dctx.fd = fd;
-        conn.xfer = tcp ? tcp_xfer : dev_xfer;
-        conn.ctx = &dctx;
-        c = &conn;
+    if (tcti) {
+        if (open_tcti(tcti, &tctx) == 0) {
+            conn.xfer = tcti_xfer;
+            conn.ctx = &tctx;
+            c = &conn;
+        }
     } else {
-        fprintf(stderr, "anchor-measure: cannot open %s: %s\n", tcp ? tcp : dev, strerror(errno));
+        fd = tcp ? open_tcp(tcp) : open_device(dev);
+        if (fd >= 0) {
+            dctx.fd = fd;
+            conn.xfer = tcp ? tcp_xfer : dev_xfer;
+            conn.ctx = &dctx;
+            c = &conn;
+        } else {
+            fprintf(stderr, "anchor-measure: cannot open %s: %s\n", tcp ? tcp : dev,
+                    strerror(errno));
+        }
     }
 
     if (exec_mode) {
@@ -286,6 +375,7 @@ int main(int argc, char **argv)
         int ok = measure(c, pcr, log, prog) == 0;
         if (fd >= 0)
             close(fd);              /* free the TPM before the program starts */
+        close_tcti(&tctx);
         if (!ok && !fail_open) {
             fprintf(stderr, "anchor-measure: refusing to launch %s (not measured)\n", prog);
             return 126;
@@ -295,14 +385,19 @@ int main(int argc, char **argv)
         return 127;
     }
 
+    int measured = 0;
     for (int i = optind; i < argc; i++) {
         struct stat st;
         if (stat(argv[i], &st) == 0 && !S_ISREG(st.st_mode))
             continue;               /* skip directories and devices */
         if (measure(c, pcr, log, argv[i]) != 0)
             failures++;
+        else
+            measured++;
     }
+    printf("anchor-measure: %d file(s) measured into PCR %u, %d failed\n", measured, pcr, failures);
     if (fd >= 0)
         close(fd);
+    close_tcti(&tctx);
     return failures ? 1 : 0;
 }

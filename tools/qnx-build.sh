@@ -30,6 +30,8 @@ build() {   # name, sources..., then -- libs
 build devtpm-tis "$ROOT/qnx/devtpm-tis/devtpm_tis.c" "$ROOT/core/tis_core.c" -- -lslog2
 build anchor-measure "$ROOT/apps/anchor-measure/anchor_measure.c" "$ROOT/core/sha256.c" \
       "$ROOT/core/tpm2_cmd.c" -- -lsocket
+build libtcti-tis.so.1 "$ROOT/qnx/tcti-tis/tcti_tis.c" "$ROOT/core/tis_core.c" \
+      -- -shared -fPIC -Wl,-soname,libtcti-tis.so.1
 
 if [ $status -ne 0 ]; then
     echo "---- first errors:"

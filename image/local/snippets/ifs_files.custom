@@ -1,0 +1,16 @@
+# Anchor: QNX's own TPM stack (TABRM + tss2) with Anchor's TIS TCTI module,
+# plus the boot-time measurement tool. These live in the IFS so they can run
+# before the system partition is mounted and before any service starts.
+[perms=0555] tabrm=sbin/tabrm
+lib/libtcti_tabrm.so.1
+lib/libtss2_helper.so.1
+lib/dll/tabrm_rm_mod_intel.so
+usr/lib/libtss2-mu.so.1
+usr/lib/libtss2-sys.so.1
+usr/lib/libtss2-rc.so.1
+usr/lib/libtss2-esys.so.1
+usr/lib/libtss2-tctildr.so.1
+[perms=0555] libtcti-tis.so.1=@ANCHOR_BUILD@/libtcti-tis.so.1
+[perms=0555] anchor-measure=@ANCHOR_BUILD@/anchor-measure
+[perms=0444] anchor-tabrm.cfg=@ANCHOR_IMAGE@/anchor-tabrm.cfg
+[perms=0555] anchor-boot.sh=@ANCHOR_IMAGE@/anchor-boot.sh
