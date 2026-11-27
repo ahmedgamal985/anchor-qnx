@@ -33,6 +33,7 @@ dump() {    # name, file
 }
 
 echo "ANCHOR-SELFTEST-BEGIN"
+echo "ANCHOR-INFO system $(uname -a)"
 check "tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI" "test -e /dev/tpmrm0"
 check "boot image was measured at early boot (event log present)" "test -s /dev/shmem/anchor-events.jsonl"
 check "boot measurements also written as a TCG binary event log" "test -s /dev/shmem/anchor-events.bin"

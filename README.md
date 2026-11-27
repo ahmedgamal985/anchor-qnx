@@ -33,11 +33,11 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 
 | | Result on QNX OS 8.0 | Log |
 |---|---|---|
-| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4 and PCR 9 as predicted before boot, 104 files, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
+| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4 and PCR 9 as predicted before boot, all 104 files of the x86 image, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
 | Same image rebuilt with one implant | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
 | Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
 | Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
-| Whole system under a QNX security policy | 50/50; only the model loader may reach the TPM | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
+| Whole system under a QNX security policy, booted through UEFI firmware | 51/51; only the model loader may reach the TPM (50/50 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
 | All of it on 64-bit Arm | 46/46, 45/45, 46/46, 50/50 | [qnx-arm-*.txt](docs/evidence/) |
 
 Demo video (under 3 minutes): see the Devpost page. Every terminal line in it is copied from
@@ -45,14 +45,24 @@ the logs above.
 
 ## Why
 
-- The non-commercial QNX SDP 8.0 ships the TPM software stack but not a module that talks to a
-  TPM chip. `mkqnximage --tcg=yes` wires `tabrm` to an in-process TPM *simulator*; the hardware
+- The non-commercial QNX SDP 8.0 ships the TPM software stack, but nothing in it drives the TIS
+  interface most TPM chips use. `mkqnximage --tcg=yes` wires `tabrm` to an in-process TPM *simulator*; the hardware
   path it mentions is for CRB chips only. Anchor provides the TIS (FIFO) path, the interface
   most discrete TPM chips use, written against QNX's published TSS2 TCTI interface.
 - The EU Cyber Resilience Act and UNECE R155 ask for integrity protection of connected products
   and vehicles. Measured boot with remote attestation is the standard answer.
 - Without a TPM on the developer's machine, teams cannot test measured boot, sealing or
   attestation in CI. Anchor runs all of it in a VM.
+
+## Why QNX
+
+On a microkernel the TPM driver is an ordinary process, and Anchor uses that. `tabrm` with
+Anchor's TCTI runs as a non-root user that can map only the TPM's 20 KB of registers; the
+standalone driver drops every other ability after start-up. QNX's security policy, enforced by
+the kernel and not by Anchor, decides that only the model loader may talk to the TPM. If the
+TPM resource manager crashes or is killed, it restarts and the evidence is still in the chip
+(PCR 9 is unchanged across a restart, tested). Measurement runs from the boot image's start-up
+script before the system partition is mounted, and the whole thing needs no kernel change.
 
 ## For judges: what to check and where
 
@@ -70,11 +80,11 @@ the logs above.
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py) | signature, fresh nonce, PCR selection, log replay, PCR 4, and the exact file set: names every CHANGED, UNKNOWN and MISSING file |
 | Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are rejected |
 | Secrets only the release image can use | [image/anchor-selftest.sh](image/anchor-selftest.sh) | data key sealed to the predicted PCR 4 + PCR 9 opens on the release image and stays locked on an attacker's; AI actuator key sealed to PCR 11, and only the model loader's process type may reach the TPM, so nothing else can fake PCR 11 |
-| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **50/50** |
+| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **51/51** through UEFI firmware, **50/50** with direct boot |
 | No rollback to an older signed release | [host/anchor_verify.py](host/anchor_verify.py), [image/anchor-selftest.sh](image/anchor-selftest.sh) | a monotonic counter in the TPM's NV memory records the newest release the device has run; the TPM signs it (`TPM2_NV_Certify`) with the attestation key and the verifier checks it and the counter's name. A genuine older release booted on a device that ran a newer one: NOT TRUSTED |
 | Attested AI model | [apps/anchor-infer/](apps/anchor-infer/anchor_infer.c), [apps/anchor-actuator/](apps/anchor-actuator/anchor_actuator.c), [tools/train-model.py](tools/train-model.py) | the loader measures the exact bytes it runs into PCR 11 first; the approved model brakes for every obstacle and drives the brake controller; a backdoored model (383/400 vs 381/400 on ordinary scenarios, 0/12 braked when triggered) is refused the actuator key and its commands are rejected; the model parser is fuzzed |
 | Verifier decision as a page | [host/anchor_report.py](host/anchor_report.py) | one self-contained HTML report per run (verdict, chain of trust, every file) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **47/47**, direct boot **46/46**; attacker-built image NOT TRUSTED in both (**46/46**, **45/45**); rollback to the older release NOT TRUSTED (**47/47**); secure mode **50/50**. On 64-bit Arm (QEMU virt): release **46/46**, attacker image **45/45**, rollback **46/46**, secure mode **50/50**. Logs and reports: [docs/evidence/](docs/evidence/) |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **47/47**, direct boot **46/46**; attacker-built image NOT TRUSTED in both (**46/46**, **45/45**); rollback to the older release NOT TRUSTED (**47/47**); secure mode **51/51** through UEFI firmware and **50/50** with direct boot. On 64-bit Arm (QEMU virt): release **46/46**, attacker image **45/45**, rollback **46/46**, secure mode **50/50**. Logs and reports: [docs/evidence/](docs/evidence/) |
 
 ## Results from the latest QNX 8.0 run (UEFI boot)
 
@@ -194,7 +204,7 @@ development mode does not pass attestation.
 
 ## Security review
 
-An independent review of the code found real problems: the verifier trusted an incomplete log;
+A separate AI reviewer, reading the code as an attacker would, found real problems: the verifier trusted an incomplete log;
 device-chosen file names could overwrite host files; the measuring code was not itself
 measured; the kernel digest skipped its headers; a launched program could be swapped after its
 measurement; `tabrm` ran as root at boot; two drivers could share one TPM; the platform

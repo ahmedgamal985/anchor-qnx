@@ -48,9 +48,9 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <div class="step"><span class="tag ok">PASS</span><div>the release pipeline predicted the device&#x27;s PCR 9 before it booted</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>the vehicle data key, sealed to the release boot state, opens</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>quote signed by the device&#x27;s attestation key<div class="detail"></div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 966dd923457fc8b07c6b669ac829e0dd</div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to f5b9a4e05b5c0f20...</div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>firmware measured the release boot image before it ran (PCR 4)<div class="detail">PCR 4 bc40f7220cbbf735...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce b29a68a7ae622adea049ac973ebc51a7</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to 31d6e4c3ae95fe57...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>firmware measured the release boot image before it ran (PCR 4)<div class="detail">PCR 4 7d3581f3e4fc8e30...</div></div></div>
 <div class="step"><span class="tag ok">PASS</span><div>measured files are exactly the release image&#x27;s files<div class="detail">104 files measured, 104 expected</div></div></div>
 <div class="step"><span class="tag ok">PASS</span><div>no rollback: the TPM&#x27;s release counter matches the booted release<div class="detail">counter 2 = release 2</div></div></div>
 </div>
@@ -60,11 +60,11 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">8c2ad30a4c774aaa&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-release</td><td class="hash">53c234e5e8472b6a&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">bbcd78ff190bd984&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build.date</td><td class="hash">36506db50f7f4a3e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build.date</td><td class="hash">eb3d355d578402f5&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/data.build</td><td class="hash">58d50c91810334a2&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/ifs.build</td><td class="hash">aa28ac37e5b6bce4&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options</td><td class="hash">0153e3476d6e6b58&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options.inc</td><td class="hash">72da553d2e6078ec&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options</td><td class="hash">2c2d2247843ec961&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/options.inc</td><td class="hash">4999ad6608ebc4ba&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">a724d41815ab3f9d&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cam-disk.so</td><td class="hash">6c156035bcefddf6&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cat</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
@@ -143,7 +143,7 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/procnto-smp-instr</td><td class="hash">c3daba4b2a49b059&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qcrypto-openssl-3.so</td><td class="hash">0eb730236037ddf0&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qcrypto.conf</td><td class="hash">68c9a1b56f17eb8c&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qtd_public_key.pem</td><td class="hash">06508e9a66076d7c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/qtd_public_key.pem</td><td class="hash">23592c87fb07e3b9&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/rm</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/rtc</td><td class="hash">e64756a24beb484e&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/setconf</td><td class="hash">2e3a8e3c45740399&hellip;</td></tr>

@@ -54,9 +54,9 @@ MISSING file.
             |                                                   from the boot image
      libtcti-tis.so.1 (Anchor)     devtpm-tis /dev/tpm0 (Anchor)        ^
             \                        /                                  |
-             core/tis_core.c (Anchor, portable C11)       EK, AK, EK cert, quote,
-                     | MMIO 0xFED40000                    event log (console;
-             QEMU tpm-tis  <-->  swtpm (TPM 2.0)          here; network in a product)
+             core/tis_core.c (Anchor, portable C11)       challenge and nonce over the
+                     | MMIO 0xFED40000                    network; EK, AK, EK cert, quote,
+             QEMU tpm-tis  <-->  swtpm (TPM 2.0)          event log back over the console
 ```
 
 ### core/: the TIS protocol (portable C11)
@@ -174,7 +174,10 @@ or a network output that is not finite, is decided BRAKE.
   narrowed to the TPM window. After its type transition, `tabrm_t__run` keeps no ability
   except logging. With `SECPOL=secure`, the whole QEMU image boots under `mkqnximage
   --secpol=secure` with this policy, the base-system policy secpolgenerate wrote
-  ([qemu-base.secpol](../image/secpol/qemu-base.secpol)), and broad rights for the test
+  ([qemu-base.secpol](../image/secpol/qemu-base.secpol) for direct boot;
+  [qemu-base-uefi.secpol](../image/secpol/qemu-base-uefi.secpol) for UEFI boot, whose disk
+  partitions and console differ; [qemu-base-aarch64le.secpol](../image/secpol/qemu-base-aarch64le.secpol)
+  for Arm, each recorded the same way with `cs-run-secpol.sh`), and broad rights for the test
   console only ([selftest-console.secpol](../image/secpol/selftest-console.secpol)).
 - Measured boot also covers the policy: in `--secpol=open` (policy generation) mode QNX swaps
   `/proc/boot/libsecpol.so.1`, and the verifier reports it as CHANGED.
@@ -261,7 +264,7 @@ board's.
 | An attacker-built image is exposed by PCR 4 and the implant named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (46/46) | licensed host |
 | A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (47/47) | licensed host |
 | The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (46/46), `TAMPER=1` (45/45) | licensed host |
-| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `SECPOL=secure tools/qnx-e2e.sh` (50/50) | licensed host |
+| The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM | `BOOT=uefi SECPOL=secure tools/qnx-e2e.sh` (51/51), `SECPOL=secure` direct boot (50/50) | licensed host |
 | All of it on 64-bit Arm (QEMU virt, direct boot) | `ARCH=aarch64le tools/qnx-e2e.sh` (46/46), `TAMPER=1` (45/45), `ROLLBACK=1` (46/46), `SECPOL=secure` (50/50) | licensed host |
 
 ## Known limitations

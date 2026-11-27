@@ -75,6 +75,8 @@ if [ "${REUSE_IMAGE:-0}" = 1 ] && [ -f "$IMG/output/ifs.bin" ]; then
 else
 # ---- 1. build
 bash "$ROOT/tools/qnx-build.sh" | tee -a "$SUM" || { say "STOP: build failed"; exit 1; }
+GCCV=$( { [ "$ARCH" = aarch64le ] && ntoaarch64-gcc --version || ntox86_64-gcc --version; } 2>/dev/null | head -1)
+say "TOOLCHAIN $GCCV (QNX SDP 8.0 qcc)"
 
 # ---- 2. image
 rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
@@ -122,6 +124,8 @@ SECPOL_ARGS=()
 # window; use this board's.
 BASE_POLICY="$ROOT/image/secpol/qemu-base.secpol"
 [ "$ARCH" = aarch64le ] && BASE_POLICY="$ROOT/image/secpol/qemu-base-aarch64le.secpol"
+[ "$BOOT" = uefi ] && [ -f "$ROOT/image/secpol/qemu-base-uefi.secpol" ] \
+    && BASE_POLICY="$ROOT/image/secpol/qemu-base-uefi.secpol"
 [ -f "$BASE_POLICY" ] || { echo "missing $BASE_POLICY"; exit 2; }
 anchor_policy() {
     sed "s|4275306496-4275326975|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" "$ROOT/image/secpol/anchor.secpol"
@@ -301,7 +305,7 @@ kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
 say "BOOT took $(( $(date +%s) - start )) s"
 grep -E "^(---> Anchor|anchor-measure: )" "$OUT/console.txt" | tee -a "$SUM"
-grep -E "^ANCHOR (PASS|FAIL|   )" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability)" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \
     || { say "STOP: the self-test did not finish (see console.txt)"; tail -40 "$OUT/console.txt" | tee -a "$SUM"; exit 1; }
 

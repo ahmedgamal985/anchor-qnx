@@ -365,7 +365,7 @@ then load another model. The next step closes that.
 Duration: 5:00
 
 ```sh
-SECPOL=secure bash tools/qnx-e2e.sh
+BOOT=uefi SECPOL=secure bash tools/qnx-e2e.sh
 ```
 
 This builds the image with `mkqnximage --secpol=secure` and a policy made of the base system
@@ -383,7 +383,7 @@ The self-test runs the same program under two types that differ only in that rig
 ANCHOR PASS under the policy, the model loader's process type can use the TPM
 ANCHOR PASS control: the untrusted process type runs programs normally
 ANCHOR PASS under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)
-TOTAL: 50 passed, 0 failed
+TOTAL: 51 passed, 0 failed
 ```
 
 Look at what the running driver may still do (`pidin -p devtpm-tis abilities`):

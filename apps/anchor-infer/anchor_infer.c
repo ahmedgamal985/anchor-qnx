@@ -148,6 +148,9 @@ int main(int argc, char **argv)
     unsigned pcr = 11;
     int opt, verbose = 0;
 
+    /* Keep stdout and stderr in the order things happen when both go to one log. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
     while ((opt = getopt(argc, argv, "d:L:t:p:l:U:K:c:E:n:v")) != -1) {
         switch (opt) {
         case 'd': dev = optarg; break;

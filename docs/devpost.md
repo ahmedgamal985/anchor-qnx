@@ -16,21 +16,34 @@ link. **Try it out:** the GitHub repository and the codelab.
 A car, a robot or an infusion pump running QNX is trusted to be running the software it was
 certified with. Today, nobody outside the device can check that. The standard answer is a TPM:
 a chip that records what booted and signs that record with a key that never leaves it. QNX 8.0
-ships the TPM software stack (a resource manager, the tss2 libraries, tpm2-tools), but the
-non-commercial SDP has no module that talks to a TPM chip, and no developer can test TPM
-features without a board. Regulation is arriving at the same time: the EU Cyber Resilience Act
+ships the TPM software stack (a resource manager, the tss2 libraries, tpm2-tools), but nothing
+in it drives the TIS (FIFO) interface that most discrete TPM chips use: the non-commercial SDP
+wires the stack to an in-process simulator, and its hardware path is for CRB chips only. And no
+developer can test TPM features without a board. Regulation is arriving at the same time: the EU Cyber Resilience Act
 and UNECE R155 ask for exactly this kind of integrity protection.
+
+## Why QNX
+
+On a microkernel the TPM driver is an ordinary process, and Anchor uses that. `tabrm` with
+Anchor's TCTI runs as a non-root user that can map only the TPM's 20 KB of registers; the
+standalone driver drops every other ability after start-up. QNX's security policy, enforced by
+the kernel and not by Anchor, decides that only the model loader may talk to the TPM. If the
+TPM resource manager crashes or is killed, it restarts and the evidence is still in the chip
+(PCR 9 is unchanged across a restart, tested). Measurement runs from the boot image's start-up
+script before the system partition is mounted, and the whole thing needs no kernel change.
 
 ## What it does
 
-- **Connects QNX's own TPM stack to a TPM 2.0 chip.** A TSS2 TCTI module for the TIS
-  interface lets `tabrm` serve `/dev/tpmrm0`, so QNX's tpm2-tools work unchanged. A
-  standalone `/dev/tpm0` resource manager covers systems without `tabrm`.
+- **Connects QNX's own TPM stack to a TPM 2.0 chip.** A driver plug-in (a TSS2 TCTI module)
+  connects QNX's TPM resource manager, `tabrm`, to the chip's standard register interface
+  (TIS), so QNX's own tpm2-tools work unchanged. A standalone `/dev/tpm0` resource manager
+  covers systems without `tabrm`.
 - **Measured boot that starts in firmware.** UEFI firmware (OVMF with a TPM) measures the whole
   QNX boot image into PCR 4 before any of it runs; Anchor then measures every file of the image
   into PCR 9 with a standard TCG event log. The release pipeline predicts both values before
   any device boots, and on QNX the TPM matches the prediction exactly.
-- **Proves the device to a remote verifier, all the way to the chip maker.** Manufacturer CA →
+- **Proves the device to a remote verifier, all the way to the TPM maker's CA** (swtpm's test
+  CA here; a chip maker's root certificate on hardware). Manufacturer CA →
   EK certificate → EK → attestation key (credential activation) → quote with a fresh nonce →
   event log → exactly the release image's files. When something is wrong, the verifier names
   each changed, unknown or missing file.
@@ -40,7 +53,8 @@ and UNECE R155 ask for exactly this kind of integrity protection.
   runs only after the TPM has recorded the exact bytes, and the brake controller accepts only
   commands signed with the key the TPM releases for the approved model. We trained a backdoored
   copy that scores as well in testing (383/400 vs 381/400) but ignores an obstacle when a
-  trigger pattern is present: the TPM refuses it the key and the brakes ignore it. Under the
+  trigger pattern is present: the TPM refuses it the key and the brakes ignore it (the brake
+  controller is simulated on the same VM; in a vehicle it is a separate ECU). Under the
   QNX security policy only the model loader may reach the TPM, so nothing else can fake the
   model's measurement.
 - **No rollback.** A genuine but older release is rejected: a monotonic counter in the TPM
@@ -59,10 +73,13 @@ and UNECE R155 ask for exactly this kind of integrity protection.
   calls, used unchanged in unit tests, Linux guests on x86 and Arm, and both QNX components.
 - Testing at every level: 20 unit tests against a register-level TIS simulator with 13
   injectable chip faults (96.7% line coverage), mutation testing (10 of 10 injected bugs
-  caught), libFuzzer playing a hostile TPM chip, 180,000 malformed inputs on the verifier's
-  parsers per CI run, `gcc -fanalyzer`, cppcheck, shellcheck and pyflakes with no warnings.
+  caught), libFuzzer playing a hostile TPM chip (about 1.1 million inputs to the TIS core and
+  48 million to the command parsers per CI run) and fuzzing the model parser, 180,000 crafted
+  inputs to the verifier's parsers per CI run, `gcc -fanalyzer`, cppcheck, shellcheck and pyflakes with no warnings.
 - QNX resource manager (`resmgr_attach`, `iofunc_notify`, `mmap_device_memory`,
-  `procmgr_ability`) and a TSS2 TCTI module loaded by QNX's `tabrm`.
+  `procmgr_ability`) and a TSS2 TCTI module loaded by QNX's `tabrm`. The Driver Development Kit
+  has no library for TPMs, so both drivers are built directly on QNX's resource-manager
+  framework.
 - A QNX 8.0 image built with `mkqnximage`, booted directly or through OVMF; `tabrm` and
   measurement start from the IFS, before the system partition is mounted. With
   `--secpol=open`, `secpolgenerate` recorded what every process needed; with `--secpol=secure`,
@@ -73,8 +90,8 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 - One script builds the image, boots it in QEMU with swtpm, runs the on-target self-test,
   serves the device's challenge and fresh nonce over the network, verifies everything from the
   host and renders an HTML attestation report.
-- An independent security review of our own code; every finding is fixed with a test or
-  documented in the threat model.
+- Two security reviews of our own code by a separate AI reviewer; every finding is fixed with
+  a test or documented in the threat model.
 
 ## Challenges we ran into
 
@@ -98,7 +115,8 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 ## Accomplishments that we're proud of
 
 - Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 47/47, attacker image
-  46/46, rollback 47/47, direct boot 46/46 and 45/45, secure mode 50/50. 64-bit Arm: 46/46,
+  46/46, rollback 47/47, direct boot 46/46 and 45/45, secure mode through UEFI firmware 51/51
+  (50/50 with direct boot). 64-bit Arm: 46/46,
   45/45, 46/46, 50/50. Logs and verifier reports are in the repository.
 - A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
   never got the actuator key.
@@ -109,6 +127,15 @@ and UNECE R155 ask for exactly this kind of integrity protection.
 - The verifier traces trust from the quote to the TPM maker's certificate, and rejects a
   look-alike CA and a challenge meant for another TPM.
 
+## How we used AI
+
+- The attested-model demo uses a real neural network: a forward-collision controller trained
+  with NumPy (`tools/train-model.py`), and a copy trained on poisoned data to show that testing
+  alone cannot find a backdoor but the TPM can keep it away from the brakes.
+- We built Anchor with an AI coding assistant (Claude Code). A separate AI reviewer read the
+  code twice as an attacker would; every finding, from an incomplete-log check to a replayable
+  actuator command, is listed in the README and fixed with a test.
+
 ## What we learned
 
 TPM integration is mostly about the edges: what a chip reports in which state, what an OS
@@ -118,7 +145,8 @@ hostile review of our own code found problems a happy-path test never would.
 ## What's next
 
 - A physical TPM module on a real Arm board.
-- Upstreaming the TCTI module; the codelab is submitted to qnx/codelabs.
+- Upstreaming the TCTI module; the codelab, written in the qnx/codelabs format, goes to that
+  repository as a pull request.
 - Remote attestation over a standard protocol (for example the Keylime or RATS formats).
 
 ## Built with

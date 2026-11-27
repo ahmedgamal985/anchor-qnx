@@ -1,22 +1,24 @@
 BUILD devtpm-tis OK (28888 bytes)
 BUILD anchor-measure OK (28736 bytes)
-BUILD anchor-infer OK (28480 bytes)
+BUILD anchor-infer OK (28544 bytes)
 BUILD anchor-actuator OK (18592 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
 BUILD libtcti-tis.so.1 OK (22872 bytes)
+TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12080128 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 5347f78504f22fa48f1249dc1fd7d6ce0a0f39e316c3388e81af15820d288fec
+predicted PCR 9 of the release image: 548974af12a3fd9aa3686d0c4a3cb72fcf7854469a1ff6a21f4d984e334e0609
 EFI boot image: output/ifs.bin (12080128 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 258d39b34f29ed01dafbb79d82c8129b7bfc55eed0da0802c92f2698bec14e83
+predicted PCR 4 of the release image: dc5a847a15e3d0830addd54f5e0cbcc4c4557405af006325cf3b5ba6a951edd9
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-ESP: BOOTX64  EFI  12080128 2026-11-26  23:30 
-BOOT took 62 s
+ESP: BOOTX64  EFI  12080128 2026-11-26  23:58 
+BOOT took 60 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR PASS boot image was measured at early boot (event log present)
 ANCHOR PASS boot measurements also written as a TCG binary event log
@@ -39,8 +41,8 @@ ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for 
 ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
 ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
 ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
-ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
 ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
 ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
 ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
@@ -52,6 +54,11 @@ ANCHOR PASS tabrm restarted on Anchor's TCTI as user 40, not root, and serves /d
 ANCHOR PASS boot-image PCR 9 unchanged across the restart
 ANCHOR PASS devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40
 ANCHOR PASS the same driver cannot map memory outside the TPM window (0xFED00000)
+ANCHOR-INFO ability            spawn_setuid  --L-
+ANCHOR-INFO ability                  setuid  --L-
+ANCHOR-INFO ability               pathspace  --L-
+ANCHOR-INFO ability                mem_phys  --L-  R-(4275306496 - 4275326975)
+ANCHOR-INFO ability                      io  --L-
 ANCHOR PASS the running driver cannot map physical memory (mem_phys flags --L-)
 ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
 ANCHOR PASS /dev/tpm0 opens for one user
@@ -65,9 +72,9 @@ HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the sam
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 6ff499377597d50c715ae6cb73fcad3e)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 5347f78504f22fa4...)
-  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 258d39b34f29ed01...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 70b72ad1a9ef39f9c7a2fdd18d847929)
+  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 548974af12a3fd9a...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 dc5a847a15e3d083...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
   verifier: NOT TRUSTED

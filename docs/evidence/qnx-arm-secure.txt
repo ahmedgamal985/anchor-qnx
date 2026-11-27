@@ -1,19 +1,21 @@
 BUILD devtpm-tis OK (29512 bytes)
 BUILD anchor-measure OK (29416 bytes)
-BUILD anchor-infer OK (29248 bytes)
+BUILD anchor-infer OK (29312 bytes)
 BUILD anchor-actuator OK (19000 bytes)
 BUILD anchor-unhex OK (9656 bytes)
 BUILD anchor-fetch OK (14288 bytes)
 BUILD libtcti-tis.so.1 OK (22736 bytes)
+TOOLCHAIN ntoaarch64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 SECPOL: secure /tmp/anchor-image-aarch64le/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 11140712 byte IFS
 allowlist: 87 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 91d1d8ee5f735a9e8e05b6f6892c54db202faf6ab3fccf158c622e83bc3f2a1d
+predicted PCR 9 of the release image: 6b62c2a2d3597734f1222d0ae99cb67054e6dd0164e6dc703f43714fe77aba8e
 BOOT took 59 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 87 file(s) measured into PCR 9, 0 failed
+ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR PASS boot image was measured at early boot (event log present)
 ANCHOR PASS boot measurements also written as a TCG binary event log
@@ -36,8 +38,8 @@ ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for 
 ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
 ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
 ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
-ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
 ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
 ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
 ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
@@ -53,6 +55,11 @@ ANCHOR PASS under the policy, any other process type cannot reach the TPM (canno
 ANCHOR PASS boot-image PCR 9 unchanged across the restart
 ANCHOR PASS devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40
 ANCHOR PASS the same driver cannot map memory outside the TPM window (0x09000000)
+ANCHOR-INFO ability            spawn_setuid  --LI
+ANCHOR-INFO ability                  setuid  R-LI  R-(40)
+ANCHOR-INFO ability               pathspace  R-LI
+ANCHOR-INFO ability                mem_phys  R-LI  R-(201326592 - 201347071)
+ANCHOR-INFO ability                      io  --LI
 ANCHOR PASS the running driver cannot map physical memory (mem_phys flags R-LI)
 ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
 ANCHOR PASS /dev/tpm0 opens for one user

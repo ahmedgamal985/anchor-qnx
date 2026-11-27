@@ -1,7 +1,7 @@
 # Anchor: threat model
 
 What Anchor protects, from whom, how each claim is tested, and what it does not cover.
-An independent security review of the code shaped this document; every finding it made is
+Two security reviews of the code by a separate AI reviewer shaped this document; every finding they made is
 either fixed below (with a test) or listed under "Not covered".
 
 ## What is protected

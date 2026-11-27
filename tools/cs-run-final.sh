@@ -16,5 +16,6 @@ run uefi BOOT=uefi
 run uefi-tamper BOOT=uefi TAMPER=1
 run uefi-rollback BOOT=uefi ROLLBACK=1
 run secure SECPOL=secure
+run uefi-secure BOOT=uefi SECPOL=secure
 bash tools/cs-push.sh /tmp/final-*.txt /tmp/final-*.html
 echo "CS-RUN-FINAL DONE"
