@@ -359,7 +359,10 @@ check "the same driver cannot map memory outside the TPM window ($OUTSIDE)" \
 pidin -F '%a %W %N' 2>/dev/null | grep -E 'tabrm|devtpm' | sed 's/^/ANCHOR-INFO process /'
 DPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /devtpm-tis$/ {print $1; exit}')
 [ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | grep -iE 'mem_phys|setuid|pathspace|io ' | sed -n 1,8p | sed 's/^/ANCHOR-INFO ability /'
-[ -n "$IRQ_OK" ] && check "devtpm-tis waits on the TPM's interrupt (IRQ $TPM_IRQ attached), with every ability dropped"   "test -n \"$DPID\" && holds_irq $DPID"
+# holds_irq is a function of this shell; check runs its command in a new sh.
+DIRQ_OK=0; [ -n "$DPID" ] && holds_irq "$DPID" && DIRQ_OK=1
+[ -n "$IRQ_OK" ] && check "devtpm-tis waits on the TPM's interrupt (IRQ $TPM_IRQ attached), with every ability dropped" \
+  "test $DIRQ_OK = 1 || { pidin -p \"$DPID\" irqs; false; }"
 # The running driver (user 40) holds no physical-memory ability for non-root
 # processes: the N flag in pidin's ability flags is absent.
 MEMFLAGS=$([ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | awk '$1 == "mem_phys" {print $2; exit}')
