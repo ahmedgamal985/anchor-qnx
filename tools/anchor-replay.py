@@ -54,6 +54,9 @@ border-bottom:1px solid #eef0f4;vertical-align:top}th{background:#f0f2f6;font-si
 .sum{display:flex;gap:12px;margin:0 0 18px}.box{background:#fff;border:1px solid #dde1e8;border-radius:10px;
 padding:12px 16px}.box b{font-size:22px;display:block}a{color:#1f5fbf}"""
 
+LABEL = {"release": "Release image", "release-secure": "Release image, QNX security policy",
+         "tamper": "Attacker-built image", "tamper-secure": "Attacker-built image, QNX security policy",
+         "rollback": "Older genuine release", "rollback-secure": "Older genuine release, QNX security policy"}
 EXPECTED = {"release": True, "release-secure": True, "tamper": False, "tamper-secure": False,
             "rollback": False, "rollback-secure": False}
 
@@ -121,7 +124,7 @@ def replay(dev: pathlib.Path, work: pathlib.Path) -> dict:
     if args.fs_allow:
         cmd += ["--fs-allow", args.fs_allow]
     subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL)
-    why = [c["check"] + (": " + c["detail"] if c.get("detail", "").startswith("ROLLBACK") else "")
+    why = ["failed: " + c["check"] + (" (" + c["detail"] + ")" if c.get("detail", "").startswith("ROLLBACK") else "")
            for c in rep["checks"] if not c["ok"]]
     why += ["%s %s" % (k.upper(), x["path"] if isinstance(x, dict) else x)
             for k in ("unknown", "changed", "missing") for x in rep.get(k, [])]
@@ -140,7 +143,7 @@ def fleet_page(results, out: pathlib.Path):
         rows.append('<tr><td><b>%s</b><div class="why">%s, %s boot &middot; release %s</div></td>'
                     '<td><span class="tag %s">%s</span></td><td class="why">%s</td><td>%d</td>'
                     '<td><a href="%s">report</a></td></tr>'
-                    % (html.escape(m["scenario"]), html.escape(m["arch"]), html.escape(m["boot"]), m.get("release") or "n/a",
+                    % (html.escape(LABEL.get(m["scenario"], m["scenario"])), html.escape(m["arch"]), html.escape(m["boot"]), m.get("release") or "n/a",
                        "ok" if r["trusted"] else "bad", "TRUSTED" if r["trusted"] else "NOT TRUSTED",
                        html.escape(why or "runs exactly the release boot image and file systems"),
                        r["nfiles"], html.escape(r["page"])))
