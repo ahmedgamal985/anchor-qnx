@@ -1,0 +1,1 @@
+GENERATE_SCRIPT=@ANCHOR_IMAGE@/anchor-postgen.sh

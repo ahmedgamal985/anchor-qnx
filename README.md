@@ -351,6 +351,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   the chip maker's root certificate instead; nothing else changes.
 - The secure-mode test image gives its console broad rights so the self-test can stop and start
   services; a production image leaves [image/secpol/selftest-console.secpol](image/secpol/selftest-console.secpol) out.
+- QNX 8.0's x86_64 `sshd` crashes (SIGSEGV) whenever it loads an RSA host key, so on a default
+  x86_64 image it never starts. [image/anchor-postgen.sh](image/anchor-postgen.sh), a
+  mkqnximage post-generate hook, drops the RSA host key from `sshd_config`; `sshd` then runs
+  with its ed25519 key. The 64-bit Arm `sshd` does not have the problem.
 - Prior art exists: tpm2-tss has had QNX build support since 2019 and wolfTPM has a QNX SPI HAL.
   Anchor's contribution is the TIS path for QNX 8.0's own stack, firmware-rooted measured boot
   of the QNX image, least-privilege operation under a QNX security policy, and an end-to-end

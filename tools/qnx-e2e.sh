@@ -82,7 +82,8 @@ say "TOOLCHAIN $GCCV (QNX SDP 8.0 qcc)"
 
 # ---- 2. image
 rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
-cp "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
+cp "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$ROOT/image/anchor-postgen.sh" "$A/"
+chmod +x "$A/anchor-postgen.sh"   # mkqnximage runs it after generating the build files
 # The TCTI waits for the TPM's interrupt (irq=) and falls back to polling if
 # its self-test sees none. IRQ=0 builds a polling-only image.
 IRQ_CFG=""; IRQ_ABILITY=""
