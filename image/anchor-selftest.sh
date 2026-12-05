@@ -350,7 +350,7 @@ TPM_BASE=0xFED40000; TPM_WINDOW=4275306496-4275326975; OUTSIDE=0xFED00000
 . /system/etc/anchor/platform 2>/dev/null
 # Without a security policy the launcher limits the driver (on -A); with one,
 # the policy does (devtpm_t may map only the TPM window).
-LIMIT="-A root,mem_phys:$TPM_WINDOW${IRQ_OK:+,interrupt:$TPM_IRQ}"; [ -n "$TD" ] && LIMIT="$TD"
+LIMIT="-A root,mem_phys:$TPM_WINDOW${IRQ_OK:+ -A root,interrupt:$TPM_IRQ}"; [ -n "$TD" ] && LIMIT="$TD"
 DIRQ=""; [ -n "$IRQ_OK" ] && DIRQ="-i $TPM_IRQ"   # the TPM's interrupt, where tabrm got it
 check "devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40" \
   "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE $DIRQ -U 40:40 && waitfor /dev/tpm0 5 && sleep 1 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"

@@ -5,8 +5,6 @@
 # settings, each file with its owner and permission bits; links are measured
 # as links. The host predicts the same PCR 8 from the disk image it built
 # (host/anchor_fsimage.py), so a changed, added or removed file is named.
+# (One command per line: mkqnximage does not keep backslash continuations.)
 echo "---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)"
-/proc/boot/anchor-measure -q -S -r -L /proc/boot/libtcti_tabrm.so.1 -p 8 \
-    -l /dev/shmem/anchor-events.jsonl -b /dev/shmem/anchor-events.bin \
-    /data/home/root/.ssh /data/var/etc /system \
-    || echo "---> Anchor: WARNING: some files were not measured (device will not attest)"
+/proc/boot/anchor-measure -q -S -r -L /proc/boot/libtcti_tabrm.so.1 -p 8 -l /dev/shmem/anchor-events.jsonl -b /dev/shmem/anchor-events.bin /data/home/root/.ssh /data/var/etc /system || echo "---> Anchor: WARNING: some files were not measured (device will not attest)"

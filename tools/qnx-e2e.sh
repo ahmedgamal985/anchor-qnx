@@ -86,7 +86,8 @@ cp "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
 # The TCTI waits for the TPM's interrupt (irq=) and falls back to polling if
 # its self-test sees none. IRQ=0 builds a polling-only image.
 IRQ_CFG=""; IRQ_ABILITY=""
-if [ "${IRQ:-1}" != 0 ]; then IRQ_CFG=",irq=$TPM_IRQ"; IRQ_ABILITY=",interrupt:$TPM_IRQ"; fi
+# The interrupt gets its own -A: after "mem_phys:" commas list subranges.
+if [ "${IRQ:-1}" != 0 ]; then IRQ_CFG=",irq=$TPM_IRQ"; IRQ_ABILITY=" -A root,interrupt:$TPM_IRQ"; fi
 sed -e "s/base=0xFED40000/base=$TPM_BASE/" -e "s/startup=1/startup=1$IRQ_CFG/" \
     "$ROOT/image/anchor-tabrm.cfg" > "$A/anchor-tabrm.cfg"
 # Where this platform's TPM registers are, for the on-target self-test.
