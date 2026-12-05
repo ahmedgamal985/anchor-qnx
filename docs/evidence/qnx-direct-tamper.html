@@ -32,38 +32,41 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 @media (max-width:600px) { .hash { display:none; } .verdict { font-size:22px; } }
 </style></head><body><main>
 <h1>Anchor attestation report</h1>
-<p class="sub">QNX OS 8.0 on QEMU x86_64, attacker-built boot image &middot; evidence: TPM 2.0 quote over PCR 9, TCG binary event log</p>
-<div class="verdict bad">NOT TRUSTED<small>1 unknown file, 5 changed files</small></div>
+<p class="sub">QNX OS 8.0 on QEMU x86_64, attacker-built boot image and planted SSH key &middot; evidence: TPM 2.0 quote over PCRs 8 and 9, TCG binary event log</p>
+<div class="verdict bad">NOT TRUSTED<small>2 unknown files, 10 changed files</small></div>
 <h2>Chain of trust</h2><div class="card">
 <div class="step"><span class="tag ok">PASS</span><div>Anchor&#x27;s security policy compiles with QNX&#x27;s secpolcompile</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the TPM driver is interrupt driven (InterruptAttachThread, IRQ 5 held by tabrm)</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>EK certificate chains to the manufacturer CA and certifies the device&#x27;s EK</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>AK is a restricted signing key that cannot leave the TPM</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>the device&#x27;s TPM decrypted our challenge: its AK and EK are in the same TPM</div></div>
-<div class="step"><span class="tag ok">PASS</span><div>tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>tampered QNX boot image is NOT TRUSTED and the implant is named</div></div>
+<div class="step"><span class="tag ok">PASS</span><div>the SSH key planted for root on the data partition is named (PCR 8)</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>readable JSON log and TCG binary log give the same verdict</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>edited QNX event log is caught</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>replayed QNX quote is rejected</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>the vehicle data key stays locked on the tampered image</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>quote signed by the device&#x27;s attestation key<div class="detail"></div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 1183aecedb73e91e8e56cea6dcc5e7cf</div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCR (log not edited)<div class="detail">TCG binary log, pcr9 replays to c0dcb3f7718426da...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce ca593f06981ad51ad6d92f1e8942d8e7</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCRs (log not edited)<div class="detail">TCG binary log, pcr8 replays to 189c93d583a05d7d..., pcr9 replays to dc928d28ccc7c0b8...</div></div></div>
 <div class="step"><span class="tag bad">FAIL</span><div>measured files are exactly the release image&#x27;s files<div class="detail">105 files measured, 104 expected</div></div></div>
+<div class="step"><span class="tag bad">FAIL</span><div>file systems after mount are exactly the release&#x27;s (PCR 8: /system, /etc, root&#x27;s SSH keys)<div class="detail">274 files measured, 273 expected</div></div></div>
 <div class="step"><span class="tag ok">PASS</span><div>no rollback: the TPM&#x27;s release counter matches the booted release<div class="detail">counter 2 = release 2</div></div></div>
 </div>
-<h2>Boot image, file by file</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: 6878ace3294e3e96&hellip;</div></td><td class="hash">9fc5bc21bf679e25&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/ifs.build<div class="detail">release: 910385a6df4c7ef4&hellip;</div></td><td class="hash">75ebb27d742f83a7&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: 82980f902997e27d&hellip;</div></td><td class="hash">f2b94b0e9df7c20d&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: b86c1c33a418a495&hellip;</div></td><td class="hash">2af2d16d4e342507&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: b4a7e6d12016c799&hellip;</div></td><td class="hash">c8cf2f249ea1d5c0&hellip;</td></tr>
+<h2>Boot image, file by file (PCR 9)</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: bea7869d8cff7679&hellip;</div></td><td class="hash">b61d03072239b605&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/data.build<div class="detail">release: 58d50c91810334a2&hellip;</div></td><td class="hash">78a0f2130225bb26&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/ifs.build<div class="detail">release: aa90e880e8865848&hellip;</div></td><td class="hash">c0e1e409ebbc7f86&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: 81757ef71ec48509&hellip;</div></td><td class="hash">bd080e62c25ef15a&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: 5114dd6785e24338&hellip;</div></td><td class="hash">b6614fcc3c1b6043&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: 0a2d1c00ac13cf47&hellip;</div></td><td class="hash">e436c3a4d625e783&hellip;</td></tr>
 <tr class="unknown"><td><span class="tag bad">UNKNOWN</span></td><td class="path">/proc/boot/rogue-service</td><td class="hash">ecaa4a3ff0bdbb42&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ability</td><td class="hash">8b1dcfa78c32184f&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-boot.sh</td><td class="hash">bf756ec7a8563193&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">801380d2ec9bdcdc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">0730476f2b7b9f6b&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-release</td><td class="hash">53c234e5e8472b6a&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">bbcd78ff190bd984&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/data.build</td><td class="hash">58d50c91810334a2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">dcfedbe15274bda0&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">b86d302864bebb87&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cam-disk.so</td><td class="hash">4c84472977138cae&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cat</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
@@ -71,11 +74,11 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/dd</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devb-eide</td><td class="hash">22b588913373d22a&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devc-ser8250</td><td class="hash">950bac9783a56ed5&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devtpm-tis</td><td class="hash">bc6ea0d38ab98c9c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/devtpm-tis</td><td class="hash">ba7a745ef89e457d&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/echo</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-dos.so</td><td class="hash">dfe936f0d81f7be3&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-qnx6.so</td><td class="hash">34ad3614927e7d4c&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-qtd.so</td><td class="hash">2a7c0c73868c1986&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fs-qtd.so</td><td class="hash">2f3c626b57abd3fa&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/fsevmgr</td><td class="hash">fd50fa3d60d364c2&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/getconf</td><td class="hash">39e79f10d9324f8c&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/grep</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
@@ -103,7 +106,7 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libslog2shim.so.1</td><td class="hash">0659572b3d3514db&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libsocket.so</td><td class="hash">0c34534374378a03&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libsocket.so.4</td><td class="hash">0c34534374378a03&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtcti-tis.so.1</td><td class="hash">45de30034e1d1349&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtcti-tis.so.1</td><td class="hash">a9c727567bde4a53&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtcti_tabrm.so.1</td><td class="hash">9daf3dfaac77fb2f&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-esys.so.1</td><td class="hash">609f65a4258ded95&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/libtss2-mu.so.1</td><td class="hash">135a8014b8862bc2&hellip;</td></tr>
@@ -150,13 +153,289 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/sleep</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/slog2info</td><td class="hash">2cbf2e0f5752986c&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/slogger2</td><td class="hash">a0398b1a6b3bf41f&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup-script</td><td class="hash">5b042d83a8d9339b&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup.sh</td><td class="hash">96b6379b235daf75&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup-script</td><td class="hash">a96382c25e54cb26&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/startup.sh</td><td class="hash">ce1c7cdfddac9290&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/tabrm</td><td class="hash">84093ce36a06a3a4&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/tabrm_rm_mod_intel.so</td><td class="hash">b7506bdb0fe6f83f&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/toybox</td><td class="hash">486a2e0c3f2c17f1&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/umount</td><td class="hash">f2af19524b4673c0&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/waitfor</td><td class="hash">8b1dcfa78c32184f&hellip;</td></tr>
 </table></div>
-<p class="counts">105 files measured &middot; 5 changed &middot; 1 unknown &middot; 0 missing</p>
+<h2>File systems after mount, file by file (PCR 8: owner, permissions, contents)</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
+<tr class="unknown"><td><span class="tag bad">UNKNOWN</span></td><td class="path">/data/home/root/.ssh/authorized_keys</td><td class="hash">1a198d0f9c512ee4&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/build.date<div class="detail">release: f094f3729970dee4&hellip;</div></td><td class="hash">5d855001a652bdf2&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/shadow<div class="detail">release: 8a758e8df028213c&hellip;</div></td><td class="hash">7619bad45ab676d6&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/anchor/actuator.key<div class="detail">release: 9c981a94a15fba71&hellip;</div></td><td class="hash">6d2877fad6bc424c&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/build.date<div class="detail">release: f094f3729970dee4&hellip;</div></td><td class="hash">5d855001a652bdf2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/home/root/.ssh/environment</td><td class="hash">3ed058e201f5befa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/default/passwd</td><td class="hash">53d173db9be37bbf&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/group</td><td class="hash">36acadd6d81f1d3e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/hosts</td><td class="hash">cc672d357ecf9eeb&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/passwd</td><td class="hash">9cc893352919a489&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/profile</td><td class="hash">5b240f883b21f1c8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/protocols</td><td class="hash">df550f40e7c7f703&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/resolv.conf</td><td class="hash">1dfabdd0c3f53935&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/services</td><td class="hash">c73dbeba9a713fa9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/settings/network</td><td class="hash">7d52c7ce7e94edf8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/system/config/pci/pcidatabase.com-tab_delimited.txt</td><td class="hash">90f8066f3e33891b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/anchor-actuator</td><td class="hash">81c29a97ea1a6891&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/anchor-fetch</td><td class="hash">41040d17ee5f1cc0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/anchor-infer</td><td class="hash">c8d6af0e29df06c3&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/anchor-selftest.sh</td><td class="hash">1f0540c67909b5fa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/anchor-unhex</td><td class="hash">7dedc295902d0ed4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/arp</td><td class="hash">982efea2584754be&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ascii</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/awk</td><td class="hash">a2e1d94c0396d23b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/base64</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/basename</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/bc</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/bsdtar</td><td class="hash">ba1351114866b8da&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/bunzip2</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/bzcat</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cal</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/chgrp</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/chkqnx6fs</td><td class="hash">d9360feac3bc48d5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/chown</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cksum</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cleanup_tmp</td><td class="hash">4a44b901665b94dc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/clear</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cmp</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/comm</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/copy_settings.sh</td><td class="hash">a67fe7c1c9c9e28a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cp</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cpio</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/crc32</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/curl</td><td class="hash">fed16ba81f4eabb6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/cut</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/date</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/devb-loopback</td><td class="hash">7abd086fa20cd1aa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/devb-umass</td><td class="hash">33437fbeffcad4fa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/devc-pty</td><td class="hash">b6538a0bd9db8e4d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/df</td><td class="hash">3f4275361c87e3b2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/dhcpcd</td><td class="hash">00e6d2e0d89ebb96&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/diff</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/dirname</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/dos2unix</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/du</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/dumper</td><td class="hash">20898d37923d1146&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/egrep</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/env</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/expand</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/expr</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/false</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/fdisk</td><td class="hash">5385cd7f578da6af&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/fgrep</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/file</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/find</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/fmt</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/fs-nfs3</td><td class="hash">70b844f73b4bb4a6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/fullpath</td><td class="hash">83e3caaafdf95475&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/gawk</td><td class="hash">4021939c28594585&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/getfacl</td><td class="hash">740f92eb68311b79&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/groups</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/gunzip</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/gzip</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/hd</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/head</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/hexdump</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/hogs</td><td class="hash">b976d256ac8f1d3b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/hostname</td><td class="hash">ef7155b8dcd52d50&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/id</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/if_up</td><td class="hash">6ff185aab3d33913&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ifconfig</td><td class="hash">d147f81ebc9c83b1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ifmcstat</td><td class="hash">81abfc750ea6d1b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ifwatchd</td><td class="hash">2ff38be1e2642790&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/install</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/io-sock</td><td class="hash">62cc80082bcbc9a1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/io-usb-otg</td><td class="hash">c716b3d902606965&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/iperf2</td><td class="hash">8ba64aa61438e8f2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/iperf3</td><td class="hash">71b1702e4b90c35b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ldd</td><td class="hash">37f3642387ac2099&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/less</td><td class="hash">8e681a7dbb4cc621&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/link</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/login</td><td class="hash">ae6a39f381d160e4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/logname</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/md5sum</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mkdir</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mkdosfs</td><td class="hash">4b949dc3d6a57d9c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mkfifo</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mktemp</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/more</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mqueue</td><td class="hash">35bb6100d6e6b950&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/mv</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ndp</td><td class="hash">b421fd05cdc873d1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/netstat</td><td class="hash">264df75781fc3a44&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/nl</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/nohup</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ntp-keygen</td><td class="hash">170afd9f74fc48b0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ntpd</td><td class="hash">df195b2ef2204b2b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ntpdate</td><td class="hash">918116903d171a3a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ntpq</td><td class="hash">abeab6cf1f4e96c5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/od</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/openssl</td><td class="hash">77449fc8acf7a78d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/passwd</td><td class="hash">8a1eebc5b54e94fc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/paste</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/patch</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/pci-tool</td><td class="hash">2a0a4e2a4157d6e1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/pdebug</td><td class="hash">ba1a49062b8b5953&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/pfctl</td><td class="hash">a492feca46db03d6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ping</td><td class="hash">ead91d4891f6d9d7&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/pipe</td><td class="hash">e4926e3eb8359f1f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/printenv</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/printf</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/pwd</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/qconn</td><td class="hash">3483ec7405d15f5d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/random</td><td class="hash">2adb98dca0c444dc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/readlink</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/realpath</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/rmdir</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/route</td><td class="hash">39f8cba250ed4c52&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/scp</td><td class="hash">f2312cafb79e2f45&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/secpol</td><td class="hash">cd59aba835cff928&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/secpolmonitor</td><td class="hash">8a5bbf021ffee9db&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sed</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/seq</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/setkey</td><td class="hash">92f8482113a97259&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sftp-server</td><td class="hash">e6dd6d8080140e9f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sha1sum</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/showmount</td><td class="hash">c295f432bc044730&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/shutdown</td><td class="hash">efe589b456d79837&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/slay</td><td class="hash">c9274af551ffa3e4&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sleep</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/slog2info</td><td class="hash">8d177e72e2d7e571&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sntp</td><td class="hash">3537321a1f58b7ce&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sockstat</td><td class="hash">d744ad249396b863&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sort</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/split</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sqlite3</td><td class="hash">500a91a33ac5f0c8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ssh</td><td class="hash">bb3ac3f91a2b2cfc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/ssh-keygen</td><td class="hash">2644cfdbd49844ed&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sshd</td><td class="hash">f0cc16310d779cb2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sshd-auth</td><td class="hash">a5b5c596b863bfb1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sshd-session</td><td class="hash">469515b47c66fde5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/start_net.sh</td><td class="hash">340f0da86d44ecd0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/stat</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/strings</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/stty</td><td class="hash">69d5263e99894ea3&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/su</td><td class="hash">a52dcc075276344b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sync</td><td class="hash">ffaf2bb2658b6cb6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/sysctl</td><td class="hash">aa5fbc196b530cb5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tail</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tar</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tcpdump</td><td class="hash">50f401c45bbf208e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tee</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/test</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/time</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/timeout</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/top</td><td class="hash">3c647da095a44ce6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/touch</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/toybox</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_activatecredential</td><td class="hash">9e272058e04b4de0&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_create</td><td class="hash">d0d85755736f736a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_createak</td><td class="hash">df597880cfcb86fc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_createek</td><td class="hash">fbc0d4cf3b4a428e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_createpolicy</td><td class="hash">73bac38cb5d96be9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_createprimary</td><td class="hash">7c8669527c939559&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_eventlog</td><td class="hash">cd9a3e07aeb0c98f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_flushcontext</td><td class="hash">ec834336edec287d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_getcap</td><td class="hash">5d73f01122a653f2&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_getrandom</td><td class="hash">ecc40962886ee034&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_load</td><td class="hash">5ab28ab69cccc461&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_nvcertify</td><td class="hash">765fe43c853baa23&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_nvdefine</td><td class="hash">97a7140f0e6d80f8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_nvincrement</td><td class="hash">155096975b4b994e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_nvread</td><td class="hash">af428dc86fd002dd&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_nvreadpublic</td><td class="hash">fb1b5ade7f27f140&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_pcrread</td><td class="hash">7d45f317fb236198&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_policysecret</td><td class="hash">d31d3bf9308fad7e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_quote</td><td class="hash">28e6e1893715f781&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_readpublic</td><td class="hash">b25a4cd6e35c905c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_startauthsession</td><td class="hash">51b52c077604620b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tpm2_unseal</td><td class="hash">0da5f73eae322386&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tr</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tracelogger</td><td class="hash">6d479b03b79280c9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/traceroute</td><td class="hash">cdbbc411511bec30&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/traceroute6</td><td class="hash">93fbd3c8a9bb4c12&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/true</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/truncate</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/tty</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/uname</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/uniq</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/unix2dos</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/unlink</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/usb</td><td class="hash">1900c127e1e29078&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/use</td><td class="hash">bcb12f546651e674&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/uudecode</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/uuencode</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/uuidgen</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/vi</td><td class="hash">3ab195a600314b61&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/wc</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/which</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/whoami</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/xargs</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/xxd</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/yes</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/bin/zcat</td><td class="hash">d1a359db282d73b5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/anchor/approved-pcr11.bin</td><td class="hash">97a8ef4ec5e26d20&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/anchor/models/brake-approved.anm</td><td class="hash">2ecb84a84a407365&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/anchor/models/brake-backdoor.anm</td><td class="hash">70324d9153cd344b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/anchor/models/scenarios.txt</td><td class="hash">412fb1fabff2b849&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/anchor/platform</td><td class="hash">5e5fd9b8ff6010a7&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/dhcpcd/dhcpcd-hooks/20-resolv.conf</td><td class="hash">4fa333766027a7ab&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/dhcpcd/dhcpcd-run-hooks</td><td class="hash">8d467b7412d268db&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/dhcpcd/dhcpcd.conf</td><td class="hash">211652dc69c11899&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/dhcpcd/dhcpcd.exit-hook</td><td class="hash">16c0a19d9a09cb63&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/login</td><td class="hash">95646845668e5f20&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/passwd</td><td class="hash">395d2656a0f67143&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/sshd</td><td class="hash">95646845668e5f20&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/su</td><td class="hash">1d30bf4e2f4a2f97&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/profile</td><td class="hash">d28b903bccf25c3a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/ssh/sshd_config</td><td class="hash">68be82d29631bff1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/startup/pinger.sh</td><td class="hash">859c01efb33169a9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/startup/post_startup.sh</td><td class="hash">f7a562515e9f6f9b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/terminfo/q/qansi</td><td class="hash">26d55c84adbf623a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/devs-vtnet_pci.so</td><td class="hash">f7997e4c50dc229a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/devu-hcd-ehci.so</td><td class="hash">a055eb05d31a2b7b&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/devu-hcd-uhci.so</td><td class="hash">ec8694819caacbea&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/devu-hcd-xhci.so</td><td class="hash">c20cca87fe40f76a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/fs-dos.so</td><td class="hash">a24d7e6bb86d7692&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/mods-pci.so</td><td class="hash">87b8a4d741c7f71e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/mods-phy.so</td><td class="hash">d1ad1c9c68b4431c&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/mods-usb.so</td><td class="hash">6db20e47995b2cb5&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_deny.so</td><td class="hash">75ee319a534aff0a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_echo.so</td><td class="hash">c80edce54a02238d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_exec.so</td><td class="hash">f60cd9f79d586a56&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_group.so</td><td class="hash">56b9672f87ef9bb7&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_permit.so</td><td class="hash">6c0b6692d5bb1fe9&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_qnx.so</td><td class="hash">0cd22b77c6c90788&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_rootok.so</td><td class="hash">4645270feda9f411&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/dll/pam/pam_self.so</td><td class="hash">0e1a6b56388a70d7&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libbz2.so.1</td><td class="hash">57d24fca76ee37eb&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libc++.so.2</td><td class="hash">49e4cc04ad2bc42f&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libcares.so.8</td><td class="hash">c7987f62ae5b7b4a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libcatalog.so.1</td><td class="hash">d5f43fbf40355281&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libcurl.so.12</td><td class="hash">bbd9344ffa93f8dd&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libedit.so.0</td><td class="hash">73a4ac766645c8fa&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libexpat.so.2</td><td class="hash">7a376c82a5781d85&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libfdt.so.1</td><td class="hash">66c51eb64f635a9e&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libiconv.so.1</td><td class="hash">0148bb5314ad750a&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libintl.so.1</td><td class="hash">931cf7834227e22d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libiperf.so.0</td><td class="hash">b49bfead6fd850c8&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/liblzma.so.5</td><td class="hash">84c39b5955d10d54&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libncursesw.so.1</td><td class="hash">0b30b94faba2412d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libpam.so.2</td><td class="hash">121f52f9d4aafa01&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libpanelw.so.1</td><td class="hash">4e8179f3de262567&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/librcheck.so</td><td class="hash">c1e5aa00b1b00591&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/librcheck.so.1</td><td class="hash">3150cd35937e0374&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/librpc.so.2</td><td class="hash">4b51ab6b55ad0082&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libssl.so.3</td><td class="hash">3f0fb4fb702b9501&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libstdc++.so.6</td><td class="hash">dae6167af1c6c02d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libtracelog.so.1</td><td class="hash">62ceccfbbcf240b6&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libunwind.so.8</td><td class="hash">13589546cc051719&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libusbdci.so.2</td><td class="hash">9e921dac662d65ba&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libusbdi.so.2</td><td class="hash">67bdf7d38d04f918&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libxml2.so.16</td><td class="hash">1f91248a4da3bffc&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/lib/libxo.so.0</td><td class="hash">4d664f066a170c04&hellip;</td></tr>
+</table></div>
+<p class="counts">379 files measured &middot; 10 changed &middot; 2 unknown &middot; 0 missing</p>
 </main></body></html>

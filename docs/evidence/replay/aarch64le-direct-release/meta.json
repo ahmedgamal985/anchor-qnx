@@ -1,0 +1,9 @@
+{
+ "arch": "aarch64le",
+ "boot": "direct",
+ "scenario": "release",
+ "release": 2,
+ "captured": "2026-12-05T21:54:10Z",
+ "credential_activation": "PASS",
+ "uname": "QNX anchor 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le"
+}

@@ -1,35 +1,52 @@
-BUILD devtpm-tis OK (28888 bytes)
-BUILD anchor-measure OK (28736 bytes)
+BUILD devtpm-tis OK (34016 bytes)
+BUILD anchor-measure OK (33032 bytes)
 BUILD anchor-infer OK (28544 bytes)
 BUILD anchor-actuator OK (18592 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
-BUILD libtcti-tis.so.1 OK (22872 bytes)
+BUILD libtcti-tis.so.1 OK (28032 bytes)
 TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 12080128 byte IFS
+IMAGE built: 12093440 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 548974af12a3fd9aa3686d0c4a3cb72fcf7854469a1ff6a21f4d984e334e0609
-EFI boot image: output/ifs.bin (12080128 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: dc5a847a15e3d0830addd54f5e0cbcc4c4557405af006325cf3b5ba6a951edd9
+predicted PCR 9 of the release image: 3bbcc3ca78666d9514a3258b043b355f4713dc82044e3934a6d2162c08fda830
+file-system allowlist: 273 entries (260 under /system, 13 on /data)
+predicted PCR 8 of the release file systems: c2e3d54fc21eca5590c6242beb59df8b4cf75cc2d9cd945cc7630ad4d30fa90b
+EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
+predicted PCR 4 of the release image: b154b1f1348a1a729aeb2852d4b15db6e725d87e17bd45ad3a821f2a80dd679e
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-ESP: BOOTX64  EFI  12080128 2026-11-26  23:58 
-BOOT took 60 s
+ESP: BOOTX64  EFI  12093440 2026-12-05  21:46 
+BOOT took 89 s
 ---> Anchor: starting tabrm with the TIS TCTI module
+tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
+anchor-measure: 273 file(s) measured into PCR 8, 0 failed
 ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
+ANCHOR-INFO irq      pid tid name                                                                 
+ANCHOR-INFO irq    20483   1 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   2 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   3 proc/boot/tabrm              
+ANCHOR-INFO irq 		1            0x5    0 -N--- =NONE 
+ANCHOR-INFO irq    20483   4 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   5 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   6 proc/boot/tabrm              
+ANCHOR-INFO tabrm holds TPM interrupt 5
 ANCHOR PASS boot image was measured at early boot (event log present)
 ANCHOR PASS boot measurements also written as a TCG binary event log
 ANCHOR PASS QNX tpm2_getrandom works through tabrm
 ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
 ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
+ANCHOR-INFO file systems: 273 files and links measured into PCR 8
+ANCHOR PASS file systems measured into PCR 8 after mount, before their programs ran
+ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
 ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
 ANCHOR PASS EK certificate read from the TPM's NV memory
 ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
-ANCHOR PASS signed quote over sha256:4,9 with the verifier's fresh nonce
+ANCHOR PASS signed quote over sha256:4,8,9 with the verifier's fresh nonce
 ANCHOR PASS release counter in the TPM is at least this image's release (1; counter 2)
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
@@ -59,30 +76,34 @@ ANCHOR-INFO ability                  setuid  --L-
 ANCHOR-INFO ability               pathspace  --L-
 ANCHOR-INFO ability                mem_phys  --L-  R-(4275306496 - 4275326975)
 ANCHOR-INFO ability                      io  --L-
+ANCHOR PASS devtpm-tis waits on the TPM's interrupt (IRQ 5 attached), with every ability dropped
 ANCHOR PASS the running driver cannot map physical memory (mem_phys flags --L-)
 ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
 ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
-ANCHOR-SELFTEST-END pass=35 fail=0
+ANCHOR-SELFTEST-END pass=38 fail=0
+HOST PASS the TPM driver is interrupt driven (InterruptAttachThread, IRQ 5 held by tabrm)
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
 HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
-HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote
+HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 70b72ad1a9ef39f9c7a2fdd18d847929)
-  verifier: PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 548974af12a3fd9a...)
-  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 dc5a847a15e3d083...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce bc35cde2101ccbed5fa3aeb9a476dc8b)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to c2e3d54fc21eca55..., pcr9 replays to 3bbcc3ca78666d95...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 b154b1f1348a1a72...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+  verifier: PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
   verifier: NOT TRUSTED
 HOST PASS readable JSON log and TCG binary log give the same verdict
 HOST PASS edited QNX event log is caught
 HOST PASS replayed QNX quote is rejected
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
-HOST PASS the release pipeline predicted the device's PCR 9 before it booted
+HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
 HOST PASS the vehicle data key, sealed to the release boot state, opens
+evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-rollback (16 files)
 
-TOTAL: 47 passed, 0 failed
+TOTAL: 51 passed, 0 failed
