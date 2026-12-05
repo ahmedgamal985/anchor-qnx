@@ -218,6 +218,12 @@ and lists what is not covered.
 
 ## Reproduce
 
+**Platform for the QNX runs:** QNX OS 8.0 (QNX SDP 8.0.0, free non-commercial license).
+Targets: QEMU x86_64 (direct boot, and UEFI boot with OVMF) and QEMU's 64-bit Arm `virt`
+board, each with an swtpm TPM 2.0. Toolchain: the SDP's `qcc` (`ntox86_64-gcc` and
+`ntoaarch64-gcc` 12.2.0), `mkqnximage` and `mkifs`. Host: Ubuntu 24.04. Each evidence log in
+[docs/evidence/](docs/evidence/) records the target's `uname -a` and the compiler version.
+
 Everything except the QNX runs works on any Ubuntu 24.04 machine and runs in
 [CI](.github/workflows/ci.yml): unit tests, mutation check, coverage, fuzzing, `gcc -fanalyzer`,
 cppcheck, shellcheck, pyflakes, the Authenticode check, both Linux probes and the host suite.

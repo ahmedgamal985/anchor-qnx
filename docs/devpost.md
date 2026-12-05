@@ -32,6 +32,24 @@ TPM resource manager crashes or is killed, it restarts and the evidence is still
 (PCR 9 is unchanged across a restart, tested). Measurement runs from the boot image's start-up
 script before the system partition is mounted, and the whole thing needs no kernel change.
 
+## Where to see QNX 8.0 in the project
+
+- **Platform:** QNX OS 8.0 (QNX SDP 8.0.0), on QEMU: x86_64 with direct boot and with OVMF UEFI
+  firmware, and the 64-bit Arm `virt` board. Toolchain: `qcc` from the SDP
+  (`ntox86_64-gcc` / `ntoaarch64-gcc` 12.2.0), images built with `mkqnximage` and `mkifs`.
+- **Code that runs on QNX:** `qnx/tcti-tis/tcti_tis.c` (the TSS2 TCTI that QNX's `tabrm` loads),
+  `qnx/devtpm-tis/devtpm_tis.c` (a `/dev/tpm0` resource manager on `resmgr_attach()`,
+  `iofunc_*` and `mmap_device_memory()`), `apps/anchor-measure/`, `apps/anchor-infer/`,
+  `apps/anchor-actuator/`, the boot and self-test scripts in `image/`, and the QNX security
+  policy `image/secpol/anchor.secpol`. Build: `tools/qnx-build.sh`; image, boot and test:
+  `tools/qnx-e2e.sh`.
+- **Output from QNX:** every log in `docs/evidence/` starts with the target's own `uname -a`
+  (`QNX anchor 8.0.0 ... x86pc x86_64`, or `QEMU_virt aarch64le` on Arm) and the `qcc` version,
+  then the on-target self-test lines and the pass count (for example `qnx-uefi-secure.txt`: 51/51).
+- **In the video:** 0:38 the QNX 8.0 image boots through UEFI; 0:53 Anchor measures the image on
+  QNX; 1:51 the AI model runs on QNX under its security policy; 2:23 `pidin` shows the driver's
+  abilities on QNX.
+
 ## What it does
 
 - **Connects QNX's own TPM stack to a TPM 2.0 chip.** A driver plug-in (a TSS2 TCTI module)
