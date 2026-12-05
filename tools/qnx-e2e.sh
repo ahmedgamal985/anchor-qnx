@@ -43,15 +43,15 @@ OUT="${E2E_WORK:-/tmp/anchor-qnx-e2e$SUF}"
 IMG="${E2E_IMAGE:-/tmp/anchor-image$SUF}"
 RES="$ROOT/build/qnx-e2e$SUF"
 trap 'mkdir -p "$RES"; cp -f "$OUT"/summary.txt "$OUT"/console.txt "$OUT"/verify-*.txt \
-      "$OUT"/allow.json "$OUT"/device/events.jsonl "$OUT"/device/events.bin "$OUT"/eventlog.yaml "$OUT"/report.html "$OUT"/verify.json "$OUT"/mkqnximage.log "$OUT"/challenge.log "$OUT"/ifs-listing.txt "$OUT"/ifs-files.txt "$OUT"/dumpifs.log "$OUT"/device/pcr4.bin "$OUT"/release-pcr4.bin "$OUT"/release-pcr9.bin "$RES"/ 2>/dev/null' EXIT
+      "$OUT"/allow.json "$OUT"/device/events.jsonl "$OUT"/device/events.bin "$OUT"/eventlog.yaml "$OUT"/report.html "$OUT"/verify.json "$OUT"/mkqnximage.log "$OUT"/challenge.log "$OUT"/ifs-listing.txt "$OUT"/ifs-files.txt "$OUT"/dumpifs.log "$OUT"/device/pcr4.bin "$OUT"/release-pcr4.bin "$OUT"/release-pcr9.bin "$OUT"/allow-fs.json "$OUT"/release-pcr8.bin "$RES"/ 2>/dev/null' EXIT
 rm -rf "$OUT" && mkdir -p "$OUT"
 SUM="$OUT/summary.txt"; : > "$SUM"
 say() { echo "$*" | tee -a "$SUM"; }
 
 # ---- tools on the host
-NEED=("$QEMU" swtpm swtpm_setup tpm2_makecredential tpm2_eventlog)
+NEED=("$QEMU" qemu-img swtpm swtpm_setup tpm2_makecredential tpm2_eventlog)
 OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd; OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
-PKGS=("$QEMU_PKG" swtpm swtpm-tools tpm2-tools); [ "$BOOT" = uefi ] && PKGS+=(ovmf dosfstools mtools)
+PKGS=("$QEMU_PKG" qemu-utils swtpm swtpm-tools tpm2-tools); [ "$BOOT" = uefi ] && PKGS+=(ovmf dosfstools mtools)
 missing=0; for t in "${NEED[@]}"; do command -v "$t" >/dev/null || missing=1; done
 [ "$BOOT" = uefi ] && { [ ! -f "$OVMF_CODE" ] || ! command -v mcopy > /dev/null || ! command -v mkfs.fat > /dev/null; } && missing=1
 if [ $missing = 1 ]; then
@@ -100,6 +100,7 @@ TPM_WINDOW=$((TPM_BASE))-$((TPM_BASE + 0x4FFF))
 TPM_IRQ=$([ -n "$IRQ_CFG" ] && echo "$TPM_IRQ")
 OUTSIDE=$OUTSIDE
 FW_PCR4=$FW_PCR4
+FS_PCR=8
 EOF
 # The attested-model demo: the approved and the backdoored forward-collision
 # controllers (models/, tools/train-model.py), the actuator key provisioned
@@ -123,6 +124,11 @@ if [ "${TAMPER:-0}" = 1 ]; then
     printf '#!/bin/sh\n# stand-in for an implant slipped into the boot image\necho rogue\n' > "$A/rogue-service"
     echo "[perms=0555] rogue-service=$A/rogue-service" >> "$IMG/local/snippets/ifs_files.custom"
     say "TAMPER: boot image rebuilt with /proc/boot/rogue-service added"
+    # ... and an SSH key for root planted on the data partition.
+    printf '%s\n' '[uid=0 gid=0 perms=600] home/root/.ssh/authorized_keys = {' \
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAttackerKeyAttackerKeyAttackerKeyAttack attacker@outside' \
+        '}' >> "$IMG/local/snippets/data_files.custom"
+    say "TAMPER: an attacker's SSH key for root added to /data/home/root/.ssh/authorized_keys"
 fi
 # QNX security policies. SECPOL=open: QNX's secpolgenerate watches what every
 # process does and writes a policy (the self-test prints it). SECPOL=secure
@@ -192,6 +198,27 @@ fi
 # The release pipeline predicts PCR 9 of the release image before any device
 # boots it; the device seals the vehicle's data key to that value.
 python3 "$ROOT/host/anchor_allowlist.py" --predict-pcr "$OUT/allow.json" "$OUT/release-pcr9.bin" | tee -a "$SUM"
+# File systems (PCR 8): read straight from the disk image QEMU is about to boot
+# (its QNX6 partitions), before any device has run it.
+qemu-img convert -O raw "$IMG/output/disk-qemu.vmdk" "$OUT/disk.raw" 2> "$OUT/qemu-img.log" \
+    || { say "STOP: qemu-img could not read the disk image"; cat "$OUT/qemu-img.log" | tee -a "$SUM"; exit 1; }
+python3 "$ROOT/host/anchor_fsimage.py" "$OUT/disk.raw" "$OUT/allow-fs.json" | tee -a "$SUM"
+python3 "$ROOT/host/anchor_fsimage.py" "$OUT/disk.raw" --list > "$OUT/fs-listing.txt" 2>&1
+rm -f "$OUT/disk.raw"
+GOLDEN_FS=/tmp/anchor-golden-allow-fs$SUF.json
+if [ "${TAMPER:-0}" = 1 ]; then
+    cp "$GOLDEN_FS" "$OUT/allow-fs.json" && say "file-system allowlist: the golden one from the release build"
+else
+    cp "$OUT/allow-fs.json" "$GOLDEN_FS"
+fi
+python3 - "$ROOT/host" "$OUT/allow-fs.json" "$OUT/release-pcr8.bin" <<'EOF' | tee -a "$SUM"
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from anchor_allowlist import predict_pcr
+pcr = predict_pcr(json.load(open(sys.argv[2])))
+open(sys.argv[3], "wb").write(pcr)
+print("predicted PCR 8 of the release file systems: %s" % pcr.hex())
+EOF
 if [ "$BOOT" = uefi ]; then
     # The firmware measures the EFI boot application: the IFS wrapped as a
     # PE/COFF image. Predict PCR 4 from it (Authenticode hash, as EDK2 does).
@@ -315,7 +342,7 @@ kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
 say "BOOT took $(( $(date +%s) - start )) s"
 grep -E "^(---> Anchor|anchor-measure: |tcti-tis: )" "$OUT/console.txt" | tee -a "$SUM"
-grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds)" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds|file systems)" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \
     || { say "STOP: the self-test did not finish (see console.txt)"; tail -40 "$OUT/console.txt" | tee -a "$SUM"; exit 1; }
 # Interrupt-driven TPM waits: the TCTI's start-up self-test woke on the TPM's
@@ -352,6 +379,8 @@ fi
 #     The device's TCG binary event log is the evidence; tpm2_eventlog, an
 #     independent parser, must replay it to the PCR 9 value the TPM signed.
 V="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --msg $D/quote.msg --sig $D/quote.sig --pcr 9 --allow $OUT/allow.json"
+# The file systems, measured into PCR 8 after mount, against the disk image's.
+V="$V --fs-allow $OUT/allow-fs.json"
 # The release the verifier expects is the one whose allowlist it holds.
 V="$V --release $RELEASE --nv-msg $D/nv.msg --nv-sig $D/nv.sig"
 # With UEFI boot the quote covers PCR 4 (the firmware's) and PCR 9.
@@ -361,7 +390,7 @@ if [ "$BOOT" = uefi ]; then
     V="$V --fw-pcr4 $D/pcr4.bin --fw-ref $OUT/release-pcr4.bin"
 fi
 hexof() { od -An -v -tx1 "$1" | tr -d ' \n'; }
-quote_matches() {   # $1 = PCR 9 value (hex), $2 = PCR 4 file or empty: does the quote cover them?
+quote_matches() {   # $1 = PCR 8 and PCR 9 values (hex), $2 = PCR 4 file or empty: does the quote cover them?
 python3 - "$ROOT/host" "$D/quote.msg" "$1" "${2:-}" <<'EOF'
 import hashlib, sys
 sys.path.insert(0, sys.argv[1])
@@ -373,9 +402,10 @@ EOF
 }
 el=$(tpm2_eventlog "$D/events.bin" 2> "$OUT/eventlog-err.txt" | tee "$OUT/eventlog.yaml" \
      | sed -n '/^pcrs:/,$p' | sed -n 's/^ *9 *: *0x\([0-9A-Fa-f]\{64\}\).*/\1/p' | head -1)
-if [ -n "$el" ]; then
-    if quote_matches "$el" "$P4"; then
-        say "HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 9 value in the signed quote"
+el8=$(sed -n '/^pcrs:/,$p' "$OUT/eventlog.yaml" | sed -n 's/^ *8 *: *0x\([0-9A-Fa-f]\{64\}\).*/\1/p' | head -1)
+if [ -n "$el" ] && [ -n "$el8" ]; then
+    if quote_matches "$el8$el" "$P4"; then
+        say "HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote"
     else
         say "HOST FAIL tpm2_eventlog replay ($el) does not match the quote"
     fi
@@ -391,6 +421,10 @@ if [ "${TAMPER:-0}" = 1 ]; then
     else
         say "HOST FAIL tampered image not caught (rc $vrc)"
     fi
+    grep -q "UNKNOWN  /data/home/root/.ssh/authorized_keys" "$OUT/verify-tampered.txt" \
+        && grep -q "FAIL  file systems after mount" "$OUT/verify-tampered.txt" \
+        && say "HOST PASS the SSH key planted for root on the data partition is named (PCR 8)" \
+        || say "HOST FAIL the planted SSH key was not named"
     if [ "$BOOT" = uefi ]; then
         # The firmware measured the attacker's image before any of it ran, so
         # even an image whose own measuring code lies cannot match PCR 4.
@@ -448,10 +482,10 @@ else
             || say "HOST FAIL PCR 4 $(hexof "$D/pcr4.bin" | cut -c1-16)... differs from the prediction $(hexof "$OUT/release-pcr4.bin" | cut -c1-16)..."
     fi
     REL4=""; [ "$BOOT" = uefi ] && REL4="$OUT/release-pcr4.bin"
-    if quote_matches "$(hexof "$OUT/release-pcr9.bin")" "$REL4"; then
-        say "HOST PASS the release pipeline predicted the device's PCR 9 before it booted"
+    if quote_matches "$(hexof "$OUT/release-pcr8.bin")$(hexof "$OUT/release-pcr9.bin")" "$REL4"; then
+        say "HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted"
     else
-        say "HOST FAIL the predicted PCR 9 does not match the quote"
+        say "HOST FAIL the predicted PCR 8 and PCR 9 do not match the quote"
     fi
     [ "$DK" = OPEN ] && say "HOST PASS the vehicle data key, sealed to the release boot state, opens" \
         || say "HOST FAIL data key on the release image: ${DK:-no result}"
@@ -461,8 +495,8 @@ fi
 # One HTML page with the decision, the chain of trust and every measured file.
 $V --nonce "$NONCE" --log "$D/events.bin" --json > "$OUT/verify.json" 2> /dev/null
 python3 "$ROOT/host/anchor_report.py" --verify "$OUT/verify.json" --log "$D/events.bin" \
-    --allow "$OUT/allow.json" --summary "$SUM" --out "$OUT/report.html" \
-    --title "QNX OS 8.0 on QEMU $ARCH$([ "${TAMPER:-0}" = 1 ] && echo ', attacker-built boot image')" > /dev/null \
+    --allow "$OUT/allow.json" --fs-allow "$OUT/allow-fs.json" --summary "$SUM" --out "$OUT/report.html" \
+    --title "QNX OS 8.0 on QEMU $ARCH$([ "${TAMPER:-0}" = 1 ] && echo ', attacker-built boot image and planted SSH key')" > /dev/null \
     || say "HOST FAIL attestation report"
 
 # Count our own checks only; the quoted verifier lines ("  verifier: FAIL ...")

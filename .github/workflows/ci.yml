@@ -98,6 +98,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq qemu-system-arm gcc-aarch64-linux-gnu
           bash tools/linux-probe/run-arm64.sh
+      - name: QNX6 file-system reader (PCR 8 prediction from the disk image)
+        run: python3 host/test_fsimage.py
       - name: Attestation suite against swtpm
         run: bash tools/e2e-host.sh
       - name: Keep the attestation report pages

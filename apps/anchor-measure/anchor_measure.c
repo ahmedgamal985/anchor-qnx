@@ -25,12 +25,17 @@
  *                 and the non-writable loadable segments, not writable data
  *   -k            ELF read-only mode only for files named procnto* (the QNX
  *                 kernel, whose writable data the start-up code fills in)
+ *   -S            file-system mode (mounted partitions, e.g. /system, /data):
+ *                 symbolic links are measured as links, not followed, and each
+ *                 file's owner, group and permission bits are measured with
+ *                 its contents (a chmod u+s or a swapped link shows)
  *   -F            fail open: exec even if the TPM cannot record the measurement
  *                 (default is fail closed: no measurement, no launch)
  *   -q            quiet
  *
  * Event log line (JSON, one per measurement):
  *   {"seq":3,"pcr":10,"alg":"sha256","digest":"<64 hex>","path":"/bin/ecall"}
+ * with "mode":"elf-ro" or "mode":"fs" when that rule made the digest.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -49,6 +54,10 @@
 #include "sha256.h"
 #include "tpm2_cmd.h"
 #include "anchor_tpm.h"
+
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
 
 #define DEFAULT_DEV "/dev/tpm0"
 #define DEFAULT_LOG "/var/log/anchor-events.jsonl"
@@ -162,6 +171,7 @@ static int hash_elf_ro(int fd, uint8_t out[32])
 static int g_elf_ro;        /* -e: every file in ELF read-only mode         */
 static int g_kernel_ro;     /* -k: only files named procnto* in that mode   */
 static int g_recurse;       /* -r: measure directories, recursively         */
+static int g_fsmode;        /* -S: links as links, owner and mode measured  */
 static const char *g_binlog;
 
 /* Serialises writers of one log file (advisory; ignored where unsupported). */
@@ -269,7 +279,7 @@ static void json_escape(FILE *f, const char *s)
     }
 }
 
-static int append_log(const char *log, unsigned pcr, int elf, const uint8_t d[32], const char *path)
+static int append_log(const char *log, unsigned pcr, const char *mode, const uint8_t d[32], const char *path)
 {
     int fd = open(log, O_RDWR | O_CREAT | O_APPEND, 0644);
     FILE *f;
@@ -283,8 +293,10 @@ static int append_log(const char *log, unsigned pcr, int elf, const uint8_t d[32
         close(fd);
         return -1;
     }
-    fprintf(f, "{\"seq\":%ld,\"pcr\":%u,\"alg\":\"sha256\",%s\"digest\":\"", seq, pcr,
-            elf ? "\"mode\":\"elf-ro\"," : "");
+    fprintf(f, "{\"seq\":%ld,\"pcr\":%u,\"alg\":\"sha256\",", seq, pcr);
+    if (mode)
+        fprintf(f, "\"mode\":\"%s\",", mode);
+    fprintf(f, "\"digest\":\"");
     for (int i = 0; i < 32; i++)
         fprintf(f, "%02x", d[i]);
     fprintf(f, "\",\"path\":\"");
@@ -301,17 +313,48 @@ static int is_kernel(const char *path)
     return strncmp(base ? base + 1 : path, "procnto", 7) == 0;
 }
 
-/* Hash the open file, extend, log. Returns 0 only if all three succeeded. */
-static int measure_fd(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path, int fd)
+/*
+ * File-system mode (-S): the digest of a file covers its contents and what
+ * decides how it may run, and a symbolic link is measured as the link itself:
+ *   SHA-256("ANCHOR-FS-1\0" | kind | mode & 07777 | uid | gid | SHA-256(data))
+ * kind 1 = regular file (data: its contents), kind 2 = symbolic link (data:
+ * the link's target; mode, uid and gid 0). Integers are 32-bit little-endian.
+ * host/anchor_fsimage.py computes the same from the partition images.
+ */
+static int hash_fs(int fd, const struct stat *st, const char *link, size_t linklen, uint8_t out[32])
 {
-    uint8_t d[32];
-    long rc;
-    int elf = g_elf_ro || (g_kernel_ro && is_kernel(path));
+    static const uint8_t tag[12] = "ANCHOR-FS-1";
+    uint8_t meta[16], inner[32];
+    sha256_ctx_t c;
 
-    if ((elf ? hash_elf_ro(fd, d) : hash_fd(fd, d)) != 0) {
-        fprintf(stderr, "anchor-measure: cannot read %s: %s\n", path, strerror(errno));
-        return -1;
+    memset(meta, 0, sizeof meta);
+    if (link) {
+        sha256_init(&c);
+        sha256_update(&c, link, linklen);
+        sha256_final(&c, inner);
+        put_le32(meta, 2);
+    } else {
+        if (hash_fd(fd, inner) != 0)
+            return -1;
+        put_le32(meta, 1);
+        put_le32(meta + 4, (uint32_t)(st->st_mode & 07777));
+        put_le32(meta + 8, (uint32_t)st->st_uid);
+        put_le32(meta + 12, (uint32_t)st->st_gid);
     }
+    sha256_init(&c);
+    sha256_update(&c, tag, sizeof tag);
+    sha256_update(&c, meta, sizeof meta);
+    sha256_update(&c, inner, sizeof inner);
+    sha256_final(&c, out);
+    return 0;
+}
+
+/* Extends the PCR with digest d and logs it. Returns 0 only if all succeeded. */
+static int record(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path,
+                  const uint8_t d[32], const char *mode)
+{
+    long rc;
+
     if (!c) {
         fprintf(stderr, "anchor-measure: no TPM, %s not recorded\n", path);
         return -1;
@@ -322,7 +365,7 @@ static int measure_fd(tpm2_conn_t *c, unsigned pcr, const char *log, const char 
                 path, rc, tpm2_rc_name(rc));
         return -1;
     }
-    if (append_log(log, pcr, elf, d, path) != 0) {
+    if (append_log(log, pcr, mode, d, path) != 0) {
         fprintf(stderr, "anchor-measure: cannot append to %s: %s\n", log, strerror(errno));
         return -1;
     }
@@ -337,6 +380,38 @@ static int measure_fd(tpm2_conn_t *c, unsigned pcr, const char *log, const char 
         printf("... %s\n", path);
     }
     return 0;
+}
+
+/* Hashes the open file (st: its fstat), extends, logs. Returns 0 only if all succeeded. */
+static int measure_fd(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path, int fd,
+                      const struct stat *st)
+{
+    uint8_t d[32];
+    int elf = !g_fsmode && (g_elf_ro || (g_kernel_ro && is_kernel(path)));
+    int r = g_fsmode ? hash_fs(fd, st, NULL, 0, d) : elf ? hash_elf_ro(fd, d) : hash_fd(fd, d);
+
+    if (r != 0) {
+        fprintf(stderr, "anchor-measure: cannot read %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    return record(c, pcr, log, path, d, g_fsmode ? "fs" : elf ? "elf-ro" : NULL);
+}
+
+/* -S: a symbolic link is measured as the link (its target), never followed. */
+static int measure_link(tpm2_conn_t *c, unsigned pcr, const char *log, const char *path)
+{
+    char target[4096];
+    uint8_t d[32];
+    ssize_t n = readlink(path, target, sizeof target);
+
+    if (n < 0 || (size_t)n >= sizeof target) {
+        fprintf(stderr, "anchor-measure: cannot read link %s: %s\n", path,
+                n < 0 ? strerror(errno) : "target too long");
+        return -1;
+    }
+    if (hash_fs(-1, NULL, target, (size_t)n, d) != 0)
+        return -1;
+    return record(c, pcr, log, path, d, "fs");
 }
 
 typedef struct tally { int measured, failed; } tally_t;
@@ -356,6 +431,23 @@ static void measure_path(tpm2_conn_t *c, unsigned pcr, const char *log, const ch
 {
     struct stat st;
 
+    if (g_fsmode) {
+        /* Links are measured as links; devices, pipes and sockets are never opened. */
+        if (lstat(path, &st) != 0) {
+            fprintf(stderr, "anchor-measure: cannot stat %s: %s\n", path, strerror(errno));
+            t->failed++;
+            return;
+        }
+        if (S_ISLNK(st.st_mode)) {
+            if (measure_link(c, pcr, log, path) == 0)
+                t->measured++;
+            else
+                t->failed++;
+            return;
+        }
+        if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))
+            return;
+    }
     if (lstat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
         if (!g_recurse)
             return;                                /* directories only with -r */
@@ -406,7 +498,7 @@ static void measure_path(tpm2_conn_t *c, unsigned pcr, const char *log, const ch
         free(names);
         return;
     }
-    int fd = open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY | (g_fsmode ? O_NOFOLLOW : 0));
     if (fd < 0 || fstat(fd, &st) != 0) {
         fprintf(stderr, "anchor-measure: cannot open %s: %s\n", path, strerror(errno));
         if (fd >= 0)
@@ -418,7 +510,7 @@ static void measure_path(tpm2_conn_t *c, unsigned pcr, const char *log, const ch
         close(fd);
         return;
     }
-    if (measure_fd(c, pcr, log, path, fd) == 0)
+    if (measure_fd(c, pcr, log, path, fd, &st) == 0)
         t->measured++;
     else
         t->failed++;
@@ -429,7 +521,7 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: anchor-measure [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log] [-b tcglog]\n"
-        "                      [-e | -k] [-r] [-q] path...\n"
+        "                      [-e | -k | -S] [-r] [-q] path...\n"
         "       anchor-measure [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log] [-b tcglog]\n"
         "                      [-F] -x prog [args...]\n");
     exit(2);
@@ -445,15 +537,16 @@ int main(int argc, char **argv)
 
 #ifdef __GLIBC__
     /* glibc permutes arguments by default; "+" makes it stop at the program to launch. */
-    const char *optstr = "+d:L:t:p:l:b:xFqekr";
+    const char *optstr = "+d:L:t:p:l:b:xFqekrS";
 #else
-    const char *optstr = "d:L:t:p:l:b:xFqekr";   /* POSIX getopt (QNX) already stops there */
+    const char *optstr = "d:L:t:p:l:b:xFqekrS";  /* POSIX getopt (QNX) already stops there */
 #endif
     while ((opt = getopt(argc, argv, optstr)) != -1) {
         switch (opt) {
         case 'e': g_elf_ro = 1; break;
         case 'k': g_kernel_ro = 1; break;
         case 'r': g_recurse = 1; break;
+        case 'S': g_fsmode = 1; break;
         case 'd': dev = optarg; break;
         case 'L': tcti = optarg; break;
         case 't': tcp = optarg; break;
@@ -483,7 +576,7 @@ int main(int argc, char **argv)
         struct stat st0, st1;
         int pfd = open(prog, O_RDONLY), ok = 0;
         if (pfd >= 0 && fstat(pfd, &st0) == 0 && S_ISREG(st0.st_mode))
-            ok = measure_fd(c, pcr, log, prog, pfd) == 0;
+            ok = measure_fd(c, pcr, log, prog, pfd, &st0) == 0;
         else
             fprintf(stderr, "anchor-measure: cannot open %s: %s\n", prog, strerror(errno));
         anchor_tpm_close(&tpm);     /* free the TPM before the program starts */

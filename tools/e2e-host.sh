@@ -26,6 +26,9 @@
 #      brake controller (anchor-actuator) accepts only commands signed with the
 #      key the TPM releases for the approved model, and a backdoored model that
 #      scores as well on ordinary scenarios is kept away from the actuator.
+#  14. measures file systems after mount into PCR 8 (owners, permissions,
+#      links as links), predicts PCR 8 on the host, and names a setuid bit
+#      added to a program and an SSH key planted for root.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -409,6 +412,69 @@ $C wrongek "$W/ek.pub" "$W/wrong-ek.pub"
 r=$(activate "$W/wrong-ek.pub")
 [ "$r" = NOANSWER ] && ok "a challenge for another TPM's EK cannot be answered" \
     || bad "wrong-EK challenge ($r)"
+
+# 14. File systems after mount (anchor-measure -S into PCR 8): links are
+#     measured as links, owners and permission bits with the contents, pipes
+#     are never opened. The host (anchor_fsimage.py) computes the same values,
+#     and the verifier names a setuid bit added to a file and a planted key.
+F="$W/fs"
+mkdir -p "$F/system/bin" "$F/system/etc" "$F/data/var/etc" "$F/data/home/root/.ssh"
+printf '#!/bin/sh\n' > "$F/system/bin/sh"; chmod 755 "$F/system/bin/sh"
+printf 'helper\n' > "$F/system/bin/helper"; chmod 755 "$F/system/bin/helper"
+printf 'x=1\n' > "$F/system/etc/.hidden.conf"
+ln -s /data/var/dhcpcd/resolv.conf "$F/data/var/etc/resolv.conf"     # dangling here, as at boot
+printf 'root:x:0:0::/data/home/root:/bin/sh\n' > "$F/data/var/etc/passwd"
+printf 'TERM=qansi\n' > "$F/data/home/root/.ssh/environment"; chmod 600 "$F/data/home/root/.ssh/environment"
+mkfifo "$F/data/var/etc/initctl"
+FSDIRS=("$F/data/home/root/.ssh" "$F/data/var/etc" "$F/system")
+python3 "$ROOT/host/anchor_fsimage.py" --dir "${FSDIRS[@]}" "$W/allow-fs.json" > /dev/null
+fs_boot() {     # boot image into PCR 10, file systems into PCR 8, quote over both
+    start_tpm; boot_device || return 1
+    timeout 20 "$W/anchor-measure" -q -S -r -t 127.0.0.1:$PORT -p 8 -l "$W/events.jsonl" -b "$W/events.bin" \
+        "${FSDIRS[@]}" > "$W/fs-measure.txt" 2>&1 || return 1
+    quiet tpm2_quote -c "$W/ak.ctx" -l sha256:8,10 -q "$1" -m "$W/quote.msg" -s "$W/quote.sig" -g sha256
+    flush
+}
+N14=$(head -c 16 /dev/urandom | xxd -p)
+if fs_boot "$N14"; then
+    out=$(verify "$N14" --fs-allow "$W/allow-fs.json")
+    [ $? -eq 0 ] && echo "$out" | grep -q "PASS  file systems after mount are exactly the release's" \
+        && ok "file systems measured into PCR 8 match the host's prediction (links, owners, modes; pipe skipped)" \
+        || { bad "file-system measurement"; echo "$out"; cat "$W/fs-measure.txt"; }
+    p8=$(tpm2_pcrread sha256:8 2>/dev/null | sed -n 's/.*8 *: *0x\([0-9A-Fa-f]*\).*/\1/p' | tr 'A-F' 'a-f')
+    want8=$(python3 -c 'import json, sys
+sys.path.insert(0, sys.argv[2])
+from anchor_allowlist import predict_pcr
+print(predict_pcr(json.load(open(sys.argv[1]))).hex())' "$W/allow-fs.json" "$ROOT/host")
+    [ -n "$p8" ] && [ "$p8" = "$want8" ] && ok "the host predicted PCR 8 before the device measured it" \
+        || bad "PCR 8 prediction ($want8) vs TPM ($p8)"
+    verify "$N14" --fs-allow "$W/allow-fs.json" --log "$W/events.bin" > /dev/null \
+        && ok "PCR 8 and PCR 10 verify from the TCG binary log too" || bad "TCG log with PCR 8"
+    verify "$N14" --log "$W/events.bin" > /dev/null 2>&1
+    [ $? -eq 1 ] && ok "a quote over PCR 8 and 10 is refused without the file-system allowlist" \
+        || bad "selection check"
+else
+    bad "file-system measurement failed to run"; cat "$W/fs-measure.txt"
+fi
+# The attack: root adds the setuid bit to a program and plants an SSH key.
+chmod 4755 "$F/system/bin/helper"
+echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7attacker attacker@outside" > "$F/data/home/root/.ssh/authorized_keys"
+N15=$(head -c 16 /dev/urandom | xxd -p)
+if fs_boot "$N15"; then
+    out=$(verify "$N15" --fs-allow "$W/allow-fs.json")
+    [ $? -eq 1 ] && echo "$out" | grep -q "CHANGED  $F/system/bin/helper" \
+        && echo "$out" | grep -q "UNKNOWN  $F/data/home/root/.ssh/authorized_keys" \
+        && echo "$out" | grep -q "PASS  measured files are exactly the release image's files" \
+        && ok "setuid bit added and SSH key planted: NOT TRUSTED, both named (boot image still fine)" \
+        || { bad "file-system tamper not caught"; echo "$out"; }
+    verify "$N15" --fs-allow "$W/allow-fs.json" --json > "$W/verify-fs.json"
+    python3 "$ROOT/host/anchor_report.py" --verify "$W/verify-fs.json" --log "$W/events.jsonl" \
+        --allow "$W/allow.json" --pcr 10 --fs-allow "$W/allow-fs.json" --out "$W/report-fs.html" > /dev/null \
+        && grep -q "File systems after mount" "$W/report-fs.html" && grep -q "authorized_keys" "$W/report-fs.html" \
+        && ok "report page lists the file systems file by file and names the planted key" || bad "file-system report"
+else
+    bad "file-system measurement failed to run (tamper)"; cat "$W/fs-measure.txt"
+fi
 
 # 6. Fail closed: no TPM reachable, the launch is refused.
 pkill -f "swtpm socket.*--server type=tcp,port=$PORT"; sleep 0.3

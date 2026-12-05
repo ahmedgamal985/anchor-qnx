@@ -15,7 +15,10 @@ Checks, in order (any failure means "not trusted"):
      image, taken before the image ran) equals the release reference,
   5. the measured files are exactly the release image's files: each on the
      allowlist with the same hash, none missing, none twice, none unknown,
-  6. with --release, the TPM's monotonic release counter (TPM2_NV_Certify,
+  6. with --fs-allow, the file systems measured after they were mounted
+     (PCR 8: /system, the device's /etc, root's SSH settings) are exactly the
+     release's, with owners and permissions (host/anchor_fsimage.py),
+  7. with --release, the TPM's monotonic release counter (TPM2_NV_Certify,
      signed by the AK over our nonce) equals the booted release: a higher
      counter means the device ran a newer release before (rollback).
 
@@ -27,6 +30,7 @@ Usage:
   anchor_verify.py --ak ak.pem --msg quote.msg --sig quote.sig --nonce HEX \
                    --log anchor-events.bin --allow allowlist.json [--pcr 10] [--json]
                    [--fw-pcr4 device-pcr4.bin --fw-ref release-pcr4.bin]
+                   [--fs-allow allow-fs.json [--fs-pcr 8]]
 Exit code: 0 trusted, 1 not trusted, 2 bad input.
 
 Needs: python3, the 'cryptography' package.
@@ -259,28 +263,33 @@ def check(args) -> dict:
                 "nonce " + q["nonce"].hex()):
         return report
 
-    if args.fw_pcr4 and args.pcr == 4:
+    fs_pcr = args.fs_pcr if args.fs_allow else None
+    if args.fw_pcr4 and 4 in (args.pcr, fs_pcr):
         raise ValueError("PCR 4 is the firmware's; measure the boot image into another PCR")
-    want_sel = sorted({4, args.pcr}) if args.fw_pcr4 else [args.pcr]
+    if fs_pcr == args.pcr:
+        raise ValueError("--fs-pcr must differ from --pcr")
+    mpcrs = sorted(x for x in (args.pcr, fs_pcr) if x is not None)
+    want_sel = sorted(mpcrs + ([4] if args.fw_pcr4 else []))
     if q["selection"] != [(TPM_ALG_SHA256, want_sel)]:
-        step("quote covers the measurement PCR", False, "selection %s" % q["selection"])
+        step("quote covers the measurement PCR" + ("s" if len(mpcrs) > 1 else ""), False,
+             "selection %s" % q["selection"])
         return report
 
     events, fmt = load_events(args.log)
     report["log_format"] = fmt
-    measured = [e for e in events if e.get("pcr") == args.pcr]
-    expected_pcr = replay(events, args.pcr)
     # With --fw-pcr4, the quote covers PCR 4 (the firmware's measurement of the
-    # boot image, taken before the image ran) and the measurement PCR; the
-    # device reports its PCR 4 value and the quote's digest binds it.
+    # boot image, taken before the image ran) and the measurement PCRs; the
+    # device reports its PCR 4 value and the quote's digest binds it. The TPM
+    # hashes the selected PCR values in ascending order (PCR 4 first).
     fw = open(args.fw_pcr4, "rb").read() if args.fw_pcr4 else b""
     if args.fw_pcr4 and len(fw) != 32:
         raise ValueError("--fw-pcr4 must hold one SHA-256 PCR value (32 bytes)")
-    expected_digest = hashlib.sha256(fw + expected_pcr).digest()
-    if not step("event log matches the quoted PCR (log not edited)",
+    replayed = {x: replay(events, x) for x in mpcrs}
+    expected_digest = hashlib.sha256(fw + b"".join(replayed[x] for x in mpcrs)).digest()
+    if not step("event log matches the quoted PCR" + ("s" if len(mpcrs) > 1 else "") + " (log not edited)",
                 q["pcr_digest"] == expected_digest,
-                "%s log, pcr%d replays to %s" % ("TCG binary" if fmt == "tcg" else "JSON",
-                                                 args.pcr, expected_pcr.hex()[:16] + "...")):
+                "%s log, %s" % ("TCG binary" if fmt == "tcg" else "JSON",
+                                ", ".join("pcr%d replays to %s..." % (x, replayed[x].hex()[:16]) for x in mpcrs))):
         return report
     fw_ok = True
     if args.fw_pcr4:
@@ -289,25 +298,39 @@ def check(args) -> dict:
         fw_ok = step("firmware measured the release boot image before it ran (PCR 4)",
                      len(ref) == 32 and fw == ref, "PCR 4 " + fw.hex()[:16] + "...")
 
-    allow = json.load(open(args.allow, encoding="utf-8"))
-    if not isinstance(allow, dict) or not all(isinstance(v, str) for v in allow.values()):
-        raise ValueError("allowlist must map paths to SHA-256 hex digests")
-    seen = set()
-    for e in measured:
-        want = allow.get(e["path"])
-        if e["path"] in seen:
-            report["unknown"].append({"path": e["path"], "digest": e["digest"], "why": "measured twice"})
-        elif want is None:
-            report["unknown"].append({"path": e["path"], "digest": e["digest"]})
-        elif want.lower() != e["digest"].lower():
-            report["changed"].append({"path": e["path"], "expected": want, "measured": e["digest"]})
-        seen.add(e["path"])
-    # Every release file must have been measured: a device that skips a file,
-    # or measures nothing at all, is not the release image.
-    report["missing"] = sorted(set(allow) - seen)
-    ok = bool(measured) and not report["changed"] and not report["unknown"] and not report["missing"]
-    detail = "%d files measured, %d expected" % (len(measured), len(allow))
+    def compare(pcr, allow_path):
+        """Measured files of one PCR against its allowlist; adds to the report."""
+        allow = json.load(open(allow_path, encoding="utf-8"))
+        if not isinstance(allow, dict) or not all(isinstance(v, str) for v in allow.values()):
+            raise ValueError("allowlist must map paths to SHA-256 hex digests")
+        measured = [e for e in events if e.get("pcr") == pcr]
+        seen = set()
+        for e in measured:
+            want = allow.get(e["path"])
+            if e["path"] in seen:
+                report["unknown"].append({"path": e["path"], "digest": e["digest"], "pcr": pcr,
+                                          "why": "measured twice"})
+            elif want is None:
+                report["unknown"].append({"path": e["path"], "digest": e["digest"], "pcr": pcr})
+            elif want.lower() != e["digest"].lower():
+                report["changed"].append({"path": e["path"], "expected": want, "measured": e["digest"],
+                                          "pcr": pcr})
+            seen.add(e["path"])
+        # Every release file must have been measured: a device that skips a
+        # file, or measures nothing at all, is not the release image.
+        missing = sorted(set(allow) - seen)
+        report["missing"] += missing
+        bad = [x for x in report["changed"] + report["unknown"] if x["pcr"] == pcr]
+        return bool(measured) and not bad and not missing, "%d files measured, %d expected" % (
+            len(measured), len(allow))
+
+    ok, detail = compare(args.pcr, args.allow)
     step("measured files are exactly the release image's files", ok, detail)
+    if fs_pcr is not None:
+        fs_ok, detail = compare(fs_pcr, args.fs_allow)
+        step("file systems after mount are exactly the release's (PCR %d: /system, /etc, root's SSH keys)"
+             % fs_pcr, fs_ok, detail)
+        ok = ok and fs_ok
     rb_ok = True
     if args.release is not None:
         if not (args.nv_msg and args.nv_sig):
@@ -327,6 +350,8 @@ def main() -> int:
     p.add_argument("--pcr", type=int, default=10)
     p.add_argument("--fw-pcr4", help="the device's PCR 4 value (32 bytes) to check with the quote")
     p.add_argument("--fw-ref", help="reference PCR 4 of the release image (32 bytes)")
+    p.add_argument("--fs-allow", help="allowlist of the file systems measured after mount (anchor_fsimage.py)")
+    p.add_argument("--fs-pcr", type=int, default=8, help="PCR the file systems are measured into (default 8)")
     p.add_argument("--release", type=int, help="release number the device must be booting")
     p.add_argument("--nv-msg", help="TPM2_NV_Certify attestation of the release counter")
     p.add_argument("--nv-sig", help="its signature by the AK")

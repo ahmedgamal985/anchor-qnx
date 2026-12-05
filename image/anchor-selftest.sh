@@ -55,6 +55,20 @@ EL9=$(tpm2_eventlog /dev/shmem/anchor-events.bin 2>/dev/null | sed -n '/^pcrs:/,
 P9NOW=$(pcr9)
 check "QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM" \
   "test -n \"$EL9\" && echo \"$P9NOW\" | grep -qix \"$EL9\""
+# The file systems (/system, the device's /etc, root's SSH settings) were
+# measured into PCR 8 right after they were mounted, before any of their
+# programs ran (start-up snippet startup_postfs.custom).
+if [ -n "$FS_PCR" ]; then
+    NFS=$(grep -c "\"pcr\":$FS_PCR," /dev/shmem/anchor-events.jsonl)
+    echo "ANCHOR-INFO file systems: $NFS files and links measured into PCR $FS_PCR"
+    check "file systems measured into PCR $FS_PCR after mount, before their programs ran" \
+      "test \"$NFS\" -gt 10"
+    EL8=$(tpm2_eventlog /dev/shmem/anchor-events.bin 2>/dev/null | sed -n '/^pcrs:/,$p' \
+          | sed -n "s/^ *$FS_PCR *: *0x\([0-9A-Fa-f]*\).*/\1/p" | sed -n 1p)
+    P8NOW=$(tpm2_pcrread sha256:$FS_PCR 2>/dev/null | sed -n "s/.*$FS_PCR *: *0x\([0-9A-Fa-f]*\).*/\1/p")
+    check "QNX tpm2_eventlog replays the TCG log to the PCR $FS_PCR value in the TPM" \
+      "test -n \"$EL8\" && echo \"$P8NOW\" | grep -qix \"$EL8\""
+fi
 
 # Attestation: an AK under the EK (the quote comes after the verifier's
 # challenge, which carries a fresh nonce).
@@ -89,10 +103,11 @@ while read -r line; do
     esac
 done < $W/challenge.txt
 
-# The quote: PCR 9 (and PCR 4, the firmware's measurement of the boot image,
-# when the platform boots through measuring firmware), with the fresh nonce.
+# The quote: PCR 9 and PCR 8 (and PCR 4, the firmware's measurement of the
+# boot image, when the platform boots through measuring firmware), with the
+# fresh nonce.
 NONCE=$(sed -n 1p $W/nonce.hex 2>/dev/null)
-QPCRS=sha256:9; [ "${FW_PCR4:-0}" = 1 ] && QPCRS=sha256:4,9
+QPCRS=sha256:${FS_PCR:+$FS_PCR,}9; [ "${FW_PCR4:-0}" = 1 ] && QPCRS=sha256:4,${FS_PCR:+$FS_PCR,}9
 check "signed quote over $QPCRS with the verifier's fresh nonce" \
   "test -n \"$NONCE\" && tpm2_quote -c ak.ctx -l $QPCRS -q $NONCE -m quote.msg -s quote.sig -g sha256"
 flush

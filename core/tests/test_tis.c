@@ -618,10 +618,13 @@ static void test_irq_never_ready_times_out(void)
 static void test_irq_enable_disable(void)
 {
     fixture_t fx;
+    sim_faults_t f;
     size_t len = 0;
     size_t clen = make_cmd(cmd, 0x17B, 2, 1);
 
-    CHECK_RC(setup(&fx, NULL, 64), TIS_OK);
+    memset(&f, 0, sizeof f);
+    f.exec_delay_us = 50000;                                /* something to wait for */
+    CHECK_RC(setup(&fx, &f, 64), TIS_OK);
     CHECK_RC(tis_enable_interrupts(&fx.dev), TIS_EINVAL);   /* HAL has no wait_event */
     CHECK(fx.dev.irq_mode == 0 && fx.sim.int_enable == 0);
     CHECK_RC(tis_enable_interrupts(NULL), TIS_EINVAL);

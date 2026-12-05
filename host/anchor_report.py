@@ -68,6 +68,8 @@ def main() -> int:
     ap.add_argument("--allow", required=True)
     ap.add_argument("--summary")
     ap.add_argument("--pcr", type=int, default=9)
+    ap.add_argument("--fs-allow", help="allowlist of the file systems measured after mount (PCR 8)")
+    ap.add_argument("--fs-pcr", type=int, default=8)
     ap.add_argument("--title", default="QNX OS 8.0 device")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -75,6 +77,7 @@ def main() -> int:
     rep = json.load(open(a.verify, encoding="utf-8"))
     events, fmt = load_events(a.log)
     allow = json.load(open(a.allow, encoding="utf-8"))
+    fs_allow = json.load(open(a.fs_allow, encoding="utf-8")) if a.fs_allow else None
     changed = {c["path"] for c in rep.get("changed", [])}
     unknown = {u["path"] for u in rep.get("unknown", [])}
     missing = list(rep.get("missing", []))
@@ -89,19 +92,26 @@ def main() -> int:
     chain_failed = [t for ok, t in host if not ok and "verifier" not in t.lower()]
     trusted = bool(rep.get("trusted")) and not chain_failed
 
-    rows = []
-    for e in events:
-        if e.get("pcr") != a.pcr:
-            continue
-        p = e["path"]
-        status = "changed" if p in changed else "unknown" if p in unknown else "ok"
-        rows.append((0 if status != "ok" else 1, p, e["digest"], allow.get(p), status))
-    for p in missing:
-        rows.append((0, p, "", allow.get(p, ""), "missing"))
-    rows.sort(key=lambda r: (r[0], r[1]))
+    def rows_for(pcr, allow):
+        rows = []
+        for e in events:
+            if e.get("pcr") != pcr:
+                continue
+            p = e["path"]
+            status = "changed" if p in changed else "unknown" if p in unknown else "ok"
+            rows.append((0 if status != "ok" else 1, p, e["digest"], allow.get(p), status))
+        for p in missing:
+            if p in allow:
+                rows.append((0, p, "", allow.get(p, ""), "missing"))
+        rows.sort(key=lambda r: (r[0], r[1]))
+        return rows
+
+    rows = rows_for(a.pcr, allow)
+    fs_rows = rows_for(a.fs_pcr, fs_allow) if fs_allow is not None else []
 
     fw = [c for c in rep["checks"] if "(PCR 4)" in c["check"]]
-    pcrs = "PCR 4 and PCR %d" % a.pcr if fw else "PCR %d" % a.pcr
+    nums = sorted(([4] if fw else []) + [a.pcr] + ([a.fs_pcr] if fs_allow is not None else []))
+    pcrs = "PCR %d" % nums[0] if len(nums) == 1 else "PCRs %s and %d" % (", ".join(map(str, nums[:-1])), nums[-1])
     out = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
            '<title>Anchor attestation</title><style>%s</style></head><body><main>' % CSS,
@@ -121,7 +131,8 @@ def main() -> int:
         why = ", ".join(parts) or (chain_failed[0] if chain_failed else failed[0] if failed else "")
     out.append('<div class="verdict %s">%s<small>%s</small></div>'
                % ("ok" if trusted else "bad", "TRUSTED" if trusted else "NOT TRUSTED",
-                  html.escape("the device runs exactly the release boot image" if trusted else why)))
+                  html.escape(("the device runs exactly the release boot image"
+                               + (" and file systems" if fs_allow is not None else "")) if trusted else why)))
 
     out.append('<h2>Chain of trust</h2><div class="card">')
     for ok, text in host:
@@ -133,18 +144,25 @@ def main() -> int:
                    % (tag(c["ok"]), html.escape(c["check"]), html.escape(c.get("detail", ""))))
     out.append("</div>")
 
-    out.append('<h2>Boot image, file by file</h2><div class="card"><table>'
-               '<tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>')
     labels = {"ok": tag(True, "OK"), "changed": tag(False, "CHANGED"),
               "unknown": tag(False, "UNKNOWN"), "missing": tag(False, "MISSING")}
-    for _, p, d, want, status in rows:
-        extra = ""
-        if status in ("changed", "missing") and want:
-            extra = '<div class="detail">release: %s&hellip;</div>' % html.escape(want[:16])
-        shown = html.escape(d[:16]) + "&hellip;" if d else "not measured"
-        out.append('<tr class="%s"><td>%s</td><td class="path">%s%s</td><td class="hash">%s</td></tr>'
-                   % (status, labels[status], html.escape(p), extra, shown))
-    out.append("</table></div>")
+
+    def table(title, rows):
+        out.append('<h2>%s</h2><div class="card"><table>'
+                   '<tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>' % title)
+        for _, p, d, want, status in rows:
+            extra = ""
+            if status in ("changed", "missing") and want:
+                extra = '<div class="detail">release: %s&hellip;</div>' % html.escape(want[:16])
+            shown = html.escape(d[:16]) + "&hellip;" if d else "not measured"
+            out.append('<tr class="%s"><td>%s</td><td class="path">%s%s</td><td class="hash">%s</td></tr>'
+                       % (status, labels[status], html.escape(p), extra, shown))
+        out.append("</table></div>")
+
+    table("Boot image, file by file (PCR %d)" % a.pcr, rows)
+    if fs_allow is not None:
+        table("File systems after mount, file by file (PCR %d: owner, permissions, contents)" % a.fs_pcr, fs_rows)
+    rows = rows + fs_rows
     out.append('<p class="counts">%d files measured &middot; %d changed &middot; %d unknown &middot; %d missing</p>'
                % (len(rows) - len(missing), len(changed), len(unknown), len(missing)))
     out.append("</main></body></html>\n")
