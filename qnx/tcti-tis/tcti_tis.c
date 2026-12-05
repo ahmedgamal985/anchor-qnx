@@ -16,11 +16,16 @@
  *     locality=0        locality to use (0..4)
  *     startup=1         send TPM2_Startup(CLEAR) at init when firmware has not
  *                       (TPM_RC_INITIALIZE from an already started TPM is fine)
+ *     irq=5             the TPM's interrupt: wait for it instead of polling
+ *                       (needs the interrupt:5 ability). A self-test sends one
+ *                       command; if no interrupt arrives, the module polls.
+ *                       The result is printed on stderr at start-up.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <ctype.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -32,6 +37,7 @@
 #include "tis_core.h"
 #include "tpm2_cmd.h"
 #include "../common/tis_owner.h"
+#include "../common/tis_irq.h"
 
 #define TCTI_TIS_MAGIC   0x414E43484F525449ULL   /* "ANCHORTI" */
 #define TCTI_TIS_VERSION 2
@@ -48,7 +54,44 @@ typedef struct tcti_tis_context {
     size_t            rsp_len;
     uint8_t           rsp[TPM_BUFSIZE_MAX];
     tis_owner_t       owner;              /* one driver per TPM */
+    tis_irq_t         irq;                /* interrupt-driven waits (irq=) */
 } tcti_tis_context_t;
+
+static int hw_wait_event(void *c, uint32_t max_us)
+{
+    return tis_irq_wait(&((tcti_tis_context_t *)c)->irq, max_us);
+}
+
+/*
+ * Switches the waits to the TPM's interrupt and checks that it arrives: one
+ * TPM2_GetRandom must be answered with at least one interrupt, or the module
+ * goes back to polling. Prints the mode on stderr (the boot console).
+ */
+static void use_interrupt(tcti_tis_context_t *c, int irq)
+{
+    static const uint8_t gr[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x7B, 0x00,0x08 };
+    uint8_t r[32];
+    size_t rl = 0;
+    int rc = tis_irq_start(&c->irq, irq, c->regs, &c->dev);
+
+    if (rc != 0) {
+        fprintf(stderr, "tcti-tis: IRQ %d: cannot attach (%s); polling\n", irq, strerror(rc));
+        return;
+    }
+    c->hal.wait_event = hw_wait_event;
+    if (tis_enable_interrupts(&c->dev) != TIS_OK)
+        return;
+    c->dev.irq_waits = 0;
+    rc = tis_transmit(&c->dev, gr, sizeof gr, r, sizeof r, &rl);
+    if (rc == TIS_OK && c->dev.irq_waits > 0) {
+        fprintf(stderr, "tcti-tis: interrupt driven, IRQ %d (self-test: %u interrupt%s for one command)\n",
+                irq, c->dev.irq_waits, c->dev.irq_waits == 1 ? "" : "s");
+        return;
+    }
+    tis_disable_interrupts(&c->dev);
+    tis_irq_stop(&c->irq);
+    fprintf(stderr, "tcti-tis: IRQ %d: no interrupt in the self-test; polling\n", irq);
+}
 
 /* ---------- register access for the portable core ---------- */
 
@@ -198,6 +241,10 @@ static void tcti_tis_finalize(TSS2_TCTI_CONTEXT *tcti)
 
     if (!c)
         return;
+    if (c->irq.id != -1 && c->irq.started && c->irq.pid == getpid()) {
+        tis_disable_interrupts(&c->dev);
+        tis_irq_stop(&c->irq);               /* the thread ends before the registers go */
+    }
     tis_release_locality(&c->dev);
     if (c->regs)
         munmap((void *)c->regs, TIS_MMIO_SIZE);
@@ -261,8 +308,8 @@ static TSS2_RC tcti_tis_make_sticky(TSS2_TCTI_CONTEXT *tcti, TPM2_HANDLE *handle
 TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *config)
 {
     tcti_tis_context_t *c = (tcti_tis_context_t *)tcti;
-    uint64_t base = TIS_BASE_ADDRESS, loc = 0, startup = 1;
-    int rc;
+    uint64_t base = TIS_BASE_ADDRESS, loc = 0, startup = 1, irq = 0;
+    int rc, have_irq = 0;
 
     if (!size)
         return TSS2_TCTI_RC_BAD_VALUE;
@@ -278,6 +325,9 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
             config_number(config, "locality", &loc) < 0 || loc > 4 ||
             config_number(config, "startup", &startup) < 0)
             return TSS2_TCTI_RC_BAD_VALUE;
+        have_irq = config_number(config, "irq", &irq);
+        if (have_irq < 0 || irq > 1023)
+            return TSS2_TCTI_RC_BAD_VALUE;
     }
 
     memset(c, 0, sizeof *c);
@@ -292,7 +342,7 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
         return TSS2_TCTI_RC_NOT_PERMITTED;   /* usually: missing mem_phys ability */
     }
 
-    c->hal = (tis_hal_t){ c, hw_rd8, hw_rd32, hw_wr8, hw_wr32, hw_now, hw_sleep };
+    c->hal = (tis_hal_t){ c, hw_rd8, hw_rd32, hw_wr8, hw_wr32, hw_now, hw_sleep, NULL };
     rc = tis_init(&c->dev, &c->hal, (int)loc);
     if (rc != TIS_OK) {
         munmap((void *)c->regs, TIS_MMIO_SIZE);
@@ -325,6 +375,9 @@ TSS2_RC Tss2_Tcti_Tis_Init(TSS2_TCTI_CONTEXT *tcti, size_t *size, const char *co
         }
     }
 
+    if (have_irq > 0)
+        use_interrupt(c, (int)irq);
+
     c->common.v1.magic = TCTI_TIS_MAGIC;
     c->common.v1.version = TCTI_TIS_VERSION;
     c->common.v1.transmit = tcti_tis_transmit;
@@ -343,7 +396,7 @@ static const TSS2_TCTI_INFO tcti_tis_info = {
     .name = "tcti-tis",
     .description = "TPM 2.0 TIS/FIFO (memory-mapped) TCTI for QNX OS 8.0 - Anchor",
     .config_help = "base=<physical address, default 0xFED40000>,locality=<0-4, default 0>,"
-                   "startup=<0|1, default 1>",
+                   "startup=<0|1, default 1>,irq=<interrupt number, default: poll>",
     .init = Tss2_Tcti_Tis_Init,
 };
 

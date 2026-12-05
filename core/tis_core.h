@@ -79,7 +79,29 @@ typedef struct tis_hal {
     void     (*write32)(void *ctx, uint32_t off, uint32_t val);
     uint64_t (*now_us)(void *ctx);           /* monotonic microseconds */
     void     (*sleep_us)(void *ctx, uint32_t us);
+    /*
+     * Optional, for interrupt-driven waits (NULL = always poll). Blocks until
+     * the TPM raises an interrupt that this function has not reported before,
+     * or max_us passes. Returns 1 for an interrupt, 0 for a timeout. The OS
+     * side clears TPM_INT_STATUS before it reports the interrupt.
+     */
+    int      (*wait_event)(void *ctx, uint32_t max_us);
 } tis_hal_t;
+
+/* TPM_INT_ENABLE / TPM_INT_STATUS bits. */
+#define TIS_INT_DATA_AVAIL      0x00000001u
+#define TIS_INT_STS_VALID       0x00000002u
+#define TIS_INT_LOCALITY_CHANGE 0x00000004u
+#define TIS_INT_COMMAND_READY   0x00000080u
+#define TIS_INT_GLOBAL_ENABLE   0x80000000u
+#define TIS_INT_ALL  (TIS_INT_DATA_AVAIL | TIS_INT_STS_VALID | \
+                      TIS_INT_LOCALITY_CHANGE | TIS_INT_COMMAND_READY)
+
+/*
+ * Longest single interrupt wait. If an interrupt is lost, a wait degrades to
+ * polling at this interval instead of hanging until the TIS timeout.
+ */
+#define TIS_IRQ_SLICE_US  10000u
 
 typedef struct tis_timeouts {
     uint32_t a_us;          /* locality and register validity    */
@@ -99,6 +121,8 @@ typedef struct tis_dev {
     uint32_t         interface_id;
     tis_timeouts_t   to;
     uint32_t         poll_us;      /* sleep between status polls */
+    int              irq_mode;     /* 1: waits block on hal->wait_event */
+    uint32_t         irq_waits;    /* waits that an interrupt ended */
 } tis_dev_t;
 
 /* Fills in the TIS default timeouts (TIS 1.3 / PTP values, generous duration). */
@@ -121,6 +145,17 @@ void tis_release_locality(tis_dev_t *dev);
 int tis_transmit(tis_dev_t *dev,
                  const uint8_t *cmd, size_t cmd_len,
                  uint8_t *rsp, size_t rsp_cap, size_t *rsp_len);
+
+/*
+ * Interrupt-driven waits. tis_enable_interrupts() turns on the TPM's
+ * dataAvail, stsValid, localityChange and commandReady interrupts and makes
+ * every wait block on hal->wait_event (each wait at most TIS_IRQ_SLICE_US, then
+ * the status is read again). Returns TIS_EINVAL if the HAL has no wait_event.
+ * tis_disable_interrupts() goes back to polling (for example when an interrupt
+ * self-test saw no interrupt).
+ */
+int tis_enable_interrupts(tis_dev_t *dev);
+void tis_disable_interrupts(tis_dev_t *dev);
 
 /* Asks the TPM to abort the command in progress and returns it to ready. */
 int tis_cancel(tis_dev_t *dev);

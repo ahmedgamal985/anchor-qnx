@@ -36,6 +36,11 @@ MUTANTS = {
     "ignore commandReady timeout":
         ("return wait_sts(d, TIS_STS_COMMAND_READY, TIS_STS_COMMAND_READY, d->to.b_us, NULL);\n}\n\nstatic void abort_to_ready",
          "(void)wait_sts(d, TIS_STS_COMMAND_READY, TIS_STS_COMMAND_READY, d->to.b_us, NULL); return TIS_OK;\n}\n\nstatic void abort_to_ready"),
+    "interrupt wait not bounded by a slice":
+        ("uint32_t slice = left < TIS_IRQ_SLICE_US ? (uint32_t)left : TIS_IRQ_SLICE_US;",
+         "uint32_t slice = (uint32_t)left;"),
+    "interrupts never enabled in the TPM":
+        ("wr32(dev, TIS_REG_INT_ENABLE, TIS_INT_GLOBAL_ENABLE | TIS_INT_ALL);", "(void)0;"),
 }
 
 

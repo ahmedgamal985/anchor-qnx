@@ -533,6 +533,107 @@ static void test_probe_odd_answers(void)
     CHECK_RC(tis_init(&fx.dev, &fx.hal, 0), TIS_ENODEV);
 }
 
+/* ---------- interrupt-driven waits ---------- */
+
+static int setup_irq(fixture_t *fx, const sim_faults_t *faults)
+{
+    int rc = setup(fx, faults, 64);
+    if (rc != TIS_OK)
+        return rc;
+    sim_enable_irq(&fx->sim, &fx->hal);
+    return tis_enable_interrupts(&fx->dev);
+}
+
+static void test_irq_slow_command(void)
+{
+    fixture_t fx;
+    sim_faults_t f;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x131, 20, 9);
+
+    memset(&f, 0, sizeof f);
+    f.exec_delay_us = 30ull * 1000 * 1000;
+    CHECK_RC(setup_irq(&fx, &f), TIS_OK);
+    CHECK(fx.sim.int_enable == (TIS_INT_GLOBAL_ENABLE | TIS_INT_ALL));
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+    CHECK(len == TPM_HEADER_SIZE + 16 && rsp_matches(cmd, clen, rsp, len));
+    CHECK(fx.sim.sleeps == 0);                     /* never polled */
+    CHECK(fx.sim.irqs > 0 && fx.dev.irq_waits == fx.sim.irqs);
+    /* woken by the completion interrupt, not by the next 10 ms slice */
+    CHECK(fx.sim.clock_us == f.exec_delay_us);
+}
+
+static void test_irq_many_commands(void)
+{
+    fixture_t fx;
+    sim_faults_t f;
+
+    memset(&f, 0, sizeof f);
+    f.exec_delay_us = 2500;
+    CHECK_RC(setup_irq(&fx, &f), TIS_OK);
+    for (unsigned i = 0; i < 200; i++) {
+        size_t len = 0;
+        size_t clen = make_cmd(cmd, 0x17B, (i * 37u) % 900u, (uint8_t)i);
+        fx.tpm.rsp_body = (i * 53u) % 1000u;
+        CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+        CHECK(len == TPM_HEADER_SIZE + fx.tpm.rsp_body && rsp_matches(cmd, clen, rsp, len));
+    }
+    CHECK(fx.sim.commands_run == 200 && fx.sim.sleeps == 0 && fx.sim.irq_timeouts == 0);
+}
+
+static void test_irq_lost_degrades_to_slices(void)
+{
+    fixture_t fx;
+    sim_faults_t f;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x17B, 4, 3);
+
+    memset(&f, 0, sizeof f);
+    f.exec_delay_us = 50000;                      /* 50 ms */
+    f.lost_irqs = 1;
+    CHECK_RC(setup_irq(&fx, &f), TIS_OK);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+    CHECK(rsp_matches(cmd, clen, rsp, len));
+    CHECK(fx.sim.irqs == 0 && fx.sim.irq_timeouts > 0);
+    /* each wait ended after one slice, so the command finished at most one slice late */
+    CHECK(fx.sim.clock_us >= f.exec_delay_us &&
+          fx.sim.clock_us <= f.exec_delay_us + TIS_IRQ_SLICE_US);
+}
+
+static void test_irq_never_ready_times_out(void)
+{
+    fixture_t fx;
+    sim_faults_t f;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x17B, 2, 1);
+
+    memset(&f, 0, sizeof f);
+    f.never_ready = 1;
+    CHECK_RC(setup_irq(&fx, &f), TIS_OK);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_ETIMEDOUT);
+    CHECK(fx.sim.clock_us >= fx.dev.to.b_us);
+    CHECK(fx.sim.clock_us < 10ull * 1000 * 1000);  /* bounded by the TIS timeouts */
+}
+
+static void test_irq_enable_disable(void)
+{
+    fixture_t fx;
+    size_t len = 0;
+    size_t clen = make_cmd(cmd, 0x17B, 2, 1);
+
+    CHECK_RC(setup(&fx, NULL, 64), TIS_OK);
+    CHECK_RC(tis_enable_interrupts(&fx.dev), TIS_EINVAL);   /* HAL has no wait_event */
+    CHECK(fx.dev.irq_mode == 0 && fx.sim.int_enable == 0);
+    CHECK_RC(tis_enable_interrupts(NULL), TIS_EINVAL);
+    sim_enable_irq(&fx.sim, &fx.hal);
+    CHECK_RC(tis_enable_interrupts(&fx.dev), TIS_OK);
+    tis_disable_interrupts(&fx.dev);
+    tis_disable_interrupts(NULL);
+    CHECK(fx.dev.irq_mode == 0 && fx.sim.int_enable == 0 && fx.sim.int_status == 0);
+    CHECK_RC(tis_transmit(&fx.dev, cmd, clen, rsp, sizeof rsp, &len), TIS_OK);
+    CHECK(fx.sim.irqs == 0 && fx.sim.sleeps > 0);           /* polling again */
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
@@ -556,6 +657,11 @@ int main(void)
         { "locality already active",      test_locality_already_active },
         { "broken status register",       test_broken_status_register },
         { "probe: odd answers",           test_probe_odd_answers },
+        { "IRQ: slow command",            test_irq_slow_command },
+        { "IRQ: 200 commands, no polls",  test_irq_many_commands },
+        { "IRQ: lost interrupts",         test_irq_lost_degrades_to_slices },
+        { "IRQ: never ready times out",   test_irq_never_ready_times_out },
+        { "IRQ: enable and disable",      test_irq_enable_disable },
     };
     size_t n = sizeof tests / sizeof tests[0];
 

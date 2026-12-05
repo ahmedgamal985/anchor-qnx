@@ -36,6 +36,7 @@ allow tabrm_t self:ability {
     public_channel
     channel_connect:slogger_t
     settypeid:tabrm_t__run
+    interrupt:5
 };
 derive_type tabrm_t run tabrm_t__run;
 
@@ -67,4 +68,5 @@ allow devtpm_t self:ability {
     prot_exec
     map_fixed
     public_channel
+    interrupt:5
 };

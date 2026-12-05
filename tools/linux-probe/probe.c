@@ -124,7 +124,7 @@ static int cmp_u64(const void *a, const void *b)
 
 static int run_probe(void)
 {
-    static const tis_hal_t hal = { NULL, hal_rd8, hal_rd32, hal_wr8, hal_wr32, hal_now, hal_sleep };
+    static const tis_hal_t hal = { NULL, hal_rd8, hal_rd32, hal_wr8, hal_wr32, hal_now, hal_sleep, NULL };
     size_t n = 0;
     long rc;
 

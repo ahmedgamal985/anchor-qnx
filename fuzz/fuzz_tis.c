@@ -57,7 +57,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     /* TPM2_GetRandom(16) */
     static const uint8_t cmd[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x7B, 0x00,0x10 };
     chip_t chip = { 0 };
-    tis_hal_t hal = { &chip, rd8, rd32, wr8, wr32, now_us, sleep_us };
+    tis_hal_t hal = { &chip, rd8, rd32, wr8, wr32, now_us, sleep_us, NULL };
     tis_dev_t dev;
     size_t cap, len = 0;
     uint8_t *rsp;

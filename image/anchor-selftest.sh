@@ -35,6 +35,14 @@ dump() {    # name, file
 echo "ANCHOR-SELFTEST-BEGIN"
 echo "ANCHOR-INFO system $(uname -a)"
 check "tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI" "test -e /dev/tpmrm0"
+# Interrupt-driven TCTI: the kernel lists the TPM's interrupt as attached by tabrm.
+. /system/etc/anchor/platform 2>/dev/null
+RPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /tabrm$/ {print $1; exit}')
+[ -n "$RPID" ] && pidin -p "$RPID" irqs 2>/dev/null | sed 's/^/ANCHOR-INFO irq /'
+if [ -n "$TPM_IRQ" ] && [ -n "$RPID" ] && pidin -p "$RPID" irqs 2>/dev/null | awk -v n="$TPM_IRQ" '$0 ~ ("(^|[^0-9x])" n "([^0-9]|$)") {f=1} END {exit !f}'; then
+    echo "ANCHOR-INFO tabrm holds TPM interrupt $TPM_IRQ"; IRQ_OK=1
+fi
+holds_irq() { pidin -p "$1" irqs 2>/dev/null | awk -v n="$TPM_IRQ" '$0 ~ ("(^|[^0-9x])" n "([^0-9]|$)") {f=1} END {exit !f}'; }
 check "boot image was measured at early boot (event log present)" "test -s /dev/shmem/anchor-events.jsonl"
 check "boot measurements also written as a TCG binary event log" "test -s /dev/shmem/anchor-events.bin"
 check "QNX tpm2_getrandom works through tabrm" "tpm2_getrandom --hex 16"
@@ -301,14 +309,16 @@ TPM_BASE=0xFED40000; TPM_WINDOW=4275306496-4275326975; OUTSIDE=0xFED00000
 . /system/etc/anchor/platform 2>/dev/null
 # Without a security policy the launcher limits the driver (on -A); with one,
 # the policy does (devtpm_t may map only the TPM window).
-LIMIT="-A root,mem_phys:$TPM_WINDOW"; [ -n "$TD" ] && LIMIT="$TD"
+LIMIT="-A root,mem_phys:$TPM_WINDOW${IRQ_OK:+,interrupt:$TPM_IRQ}"; [ -n "$TD" ] && LIMIT="$TD"
+DIRQ=""; [ -n "$IRQ_OK" ] && DIRQ="-i $TPM_IRQ"   # the TPM's interrupt, where tabrm got it
 check "devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40" \
-  "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE -U 40:40 && waitfor /dev/tpm0 5 && sleep 1 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"
+  "on $LIMIT /proc/boot/devtpm-tis -b $TPM_BASE $DIRQ -U 40:40 && waitfor /dev/tpm0 5 && sleep 1 && test \"\$(pidin -F '%W %N' | awk '\$2 ~ /devtpm-tis\$/ {print \$1; exit}')\" = 40"
 check "the same driver cannot map memory outside the TPM window ($OUTSIDE)" \
   "on $LIMIT /proc/boot/devtpm-tis -f -n /dev/tpm-probe -b $OUTSIDE 2>&1 | grep -q mmap_device_memory"
 pidin -F '%a %W %N' 2>/dev/null | grep -E 'tabrm|devtpm' | sed 's/^/ANCHOR-INFO process /'
 DPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /devtpm-tis$/ {print $1; exit}')
 [ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | grep -iE 'mem_phys|setuid|pathspace|io ' | sed -n 1,8p | sed 's/^/ANCHOR-INFO ability /'
+[ -n "$IRQ_OK" ] && check "devtpm-tis waits on the TPM's interrupt (IRQ $TPM_IRQ attached), with every ability dropped"   "test -n \"$DPID\" && holds_irq $DPID"
 # The running driver (user 40) holds no physical-memory ability for non-root
 # processes: the N flag in pidin's ability flags is absent.
 MEMFLAGS=$([ -n "$DPID" ] && pidin -p "$DPID" abilities 2>/dev/null | awk '$1 == "mem_phys" {print $2; exit}')

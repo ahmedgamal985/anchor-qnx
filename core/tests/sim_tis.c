@@ -23,8 +23,15 @@ static void put_be32(uint8_t *p, uint32_t v)
     p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)v;
 }
 
+/* Latches an interrupt event in TPM_INT_STATUS (delivered if enabled). */
+static void raise_event(sim_tis_t *s, uint32_t ev)
+{
+    s->int_status |= ev;
+}
+
 static void to_ready(sim_tis_t *s)
 {
+    raise_event(s, TIS_INT_COMMAND_READY);
     s->state = SIM_READY;
     s->cmd_len = 0;
     s->rsp_len = 0;
@@ -51,8 +58,10 @@ static int expecting(const sim_tis_t *s)
 static void maybe_finish(sim_tis_t *s)
 {
     if (s->state == SIM_EXECUTION && !s->f.never_complete &&
-        s->clock_us >= s->done_at_us)
+        s->clock_us >= s->done_at_us) {
         s->state = SIM_COMPLETION;
+        raise_event(s, TIS_INT_DATA_AVAIL | TIS_INT_STS_VALID);
+    }
 }
 
 static uint32_t burst_now(sim_tis_t *s)
@@ -115,6 +124,10 @@ static uint32_t sim_read32(void *ctx, uint32_t off)
         return read_sts(s);
     case TIS_REG_INTF_CAPS:
         return 0x000006FFu;
+    case TIS_REG_INT_ENABLE:
+        return s->int_enable;
+    case TIS_REG_INT_STATUS:
+        return s->int_status;
     default:
         return 0;
     }
@@ -210,8 +223,10 @@ static void sim_write8(void *ctx, uint32_t off, uint8_t v)
         if (v & TIS_ACCESS_ACTIVE_LOCALITY) {
             s->active = 0;
         } else if (v & TIS_ACCESS_REQUEST_USE) {
-            if (!s->f.deny_locality)
+            if (!s->f.deny_locality) {
                 s->active = 1;
+                raise_event(s, TIS_INT_LOCALITY_CHANGE);
+            }
         }
         break;
     case TIS_REG_STS:
@@ -239,6 +254,49 @@ static void sim_write32(void *ctx, uint32_t off, uint32_t v)
         write_sts(s, v);
     else if (off == TIS_REG_ACCESS)
         sim_write8(ctx, off, (uint8_t)v);
+    else if (off == TIS_REG_INT_ENABLE)
+        s->int_enable = v;
+    else if (off == TIS_REG_INT_STATUS)
+        s->int_status &= ~v;               /* write 1 to clear */
+}
+
+static uint32_t deliverable(const sim_tis_t *s)
+{
+    if (!(s->int_enable & TIS_INT_GLOBAL_ENABLE) || s->f.lost_irqs)
+        return 0;
+    return s->int_status & s->int_enable & TIS_INT_ALL;
+}
+
+/*
+ * The OS side of an interrupt: waits in virtual time until an enabled event
+ * is pending (a running command completes at done_at_us), clears it in
+ * TPM_INT_STATUS as an interrupt handler would, and reports it.
+ */
+static int sim_wait_event(void *ctx, uint32_t max_us)
+{
+    sim_tis_t *s = ctx;
+    uint64_t deadline = s->clock_us + max_us;
+
+    maybe_finish(s);
+    if (!deliverable(s) && s->state == SIM_EXECUTION && !s->f.never_complete &&
+        s->done_at_us <= deadline && !s->f.lost_irqs) {
+        s->clock_us = s->done_at_us;
+        maybe_finish(s);
+    }
+    if (deliverable(s)) {
+        s->int_status &= ~deliverable(s);
+        s->irqs++;
+        return 1;
+    }
+    s->clock_us = deadline;
+    s->irq_timeouts++;
+    return 0;
+}
+
+void sim_enable_irq(sim_tis_t *s, tis_hal_t *hal)
+{
+    (void)s;
+    hal->wait_event = sim_wait_event;
 }
 
 static uint64_t sim_now(void *ctx)

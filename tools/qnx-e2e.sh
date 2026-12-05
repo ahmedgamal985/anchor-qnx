@@ -20,10 +20,12 @@ export ARCH="${ARCH:-x86_64}"
 case "$ARCH" in
 x86_64)    SUF="";          BIN="$ROOT/build/qnx"
            QEMU=qemu-system-x86_64;  QEMU_PKG=qemu-system-x86
-           TPM_BASE=0xFED40000; OUTSIDE=0xFED00000; TIMEOUT="${TIMEOUT:-900}" ;;
+           TPM_BASE=0xFED40000; OUTSIDE=0xFED00000; TIMEOUT="${TIMEOUT:-900}"
+           TPM_IRQ=5 ;;      # ISA IRQ 5, QEMU tpm-tis's default
 aarch64le) SUF="-aarch64le"; BIN="$ROOT/build/qnx-aarch64le"
            QEMU=qemu-system-aarch64; QEMU_PKG=qemu-system-arm
-           TPM_BASE=0x0C000000; OUTSIDE=0x09000000; TIMEOUT="${TIMEOUT:-2400}" ;;
+           TPM_BASE=0x0C000000; OUTSIDE=0x09000000; TIMEOUT="${TIMEOUT:-2400}"
+           TPM_IRQ=144 ;;    # platform-bus SPI 112 = GIC interrupt 144 (first platform device)
 *) echo "ARCH must be x86_64 or aarch64le"; exit 2 ;;
 esac
 # BOOT=uefi (x86_64): the image boots through UEFI firmware with a TPM (OVMF),
@@ -81,7 +83,12 @@ say "TOOLCHAIN $GCCV (QNX SDP 8.0 qcc)"
 # ---- 2. image
 rm -rf "$IMG" && mkdir -p "$IMG/local/snippets" "$IMG/anchor"
 cp "$ROOT/image/anchor-boot.sh" "$ROOT/image/anchor-selftest.sh" "$A/"
-sed "s/base=0xFED40000/base=$TPM_BASE/" "$ROOT/image/anchor-tabrm.cfg" > "$A/anchor-tabrm.cfg"
+# The TCTI waits for the TPM's interrupt (irq=) and falls back to polling if
+# its self-test sees none. IRQ=0 builds a polling-only image.
+IRQ_CFG=""; IRQ_ABILITY=""
+if [ "${IRQ:-1}" != 0 ]; then IRQ_CFG=",irq=$TPM_IRQ"; IRQ_ABILITY=",interrupt:$TPM_IRQ"; fi
+sed -e "s/base=0xFED40000/base=$TPM_BASE/" -e "s/startup=1/startup=1$IRQ_CFG/" \
+    "$ROOT/image/anchor-tabrm.cfg" > "$A/anchor-tabrm.cfg"
 # Where this platform's TPM registers are, for the on-target self-test.
 # The release this image is (measured with the image, in /proc/boot). ROLLBACK=1
 # boots a genuine older release (1) on a device that has already run release 2.
@@ -90,6 +97,7 @@ echo "$RELEASE" > "$A/anchor-release"
 cat > "$A/platform" <<EOF
 TPM_BASE=$TPM_BASE
 TPM_WINDOW=$((TPM_BASE))-$((TPM_BASE + 0x4FFF))
+TPM_IRQ=$([ -n "$IRQ_CFG" ] && echo "$TPM_IRQ")
 OUTSIDE=$OUTSIDE
 FW_PCR4=$FW_PCR4
 EOF
@@ -107,7 +115,8 @@ d = hashlib.sha256((a / "brake-approved.anm").read_bytes()).digest()
 EOF
 for f in "$ROOT"/image/local/snippets/*; do
     sed -e "s|@ANCHOR_BUILD@|$BIN|g" -e "s|@ANCHOR_IMAGE@|$A|g" \
-        -e "s|@TPM_WINDOW@|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" "$f" > "$IMG/local/snippets/$(basename "$f")"
+        -e "s|@TPM_WINDOW@|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" \
+        -e "s|@TPM_IRQ_ABILITY@|$IRQ_ABILITY|g" "$f" > "$IMG/local/snippets/$(basename "$f")"
 done
 if [ "${TAMPER:-0}" = 1 ]; then
     # Attack scenario: someone rebuilds the boot image with an implant added.
@@ -128,7 +137,8 @@ BASE_POLICY="$ROOT/image/secpol/qemu-base.secpol"
     && BASE_POLICY="$ROOT/image/secpol/qemu-base-uefi.secpol"
 [ -f "$BASE_POLICY" ] || { echo "missing $BASE_POLICY"; exit 2; }
 anchor_policy() {
-    sed "s|4275306496-4275326975|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" "$ROOT/image/secpol/anchor.secpol"
+    sed -e "s|4275306496-4275326975|$((TPM_BASE))-$((TPM_BASE + 0x4FFF))|g" \
+        -e "s|interrupt:5\$|interrupt:$TPM_IRQ|" "$ROOT/image/secpol/anchor.secpol"
 }
 if [ -n "${SECPOL:-}" ]; then
     sed -i 's|^on -A [^ ]* tabrm|on -T tabrm_t tabrm|' "$IMG/local/snippets/ifs_start.custom"
@@ -304,10 +314,20 @@ sleep 1; pkill -f "$QEMU.*$OUT/tpm/sock" 2>/dev/null; wait $QPID 2>/dev/null
 kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
 say "BOOT took $(( $(date +%s) - start )) s"
-grep -E "^(---> Anchor|anchor-measure: )" "$OUT/console.txt" | tee -a "$SUM"
-grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability)" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^(---> Anchor|anchor-measure: |tcti-tis: )" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds)" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \
     || { say "STOP: the self-test did not finish (see console.txt)"; tail -40 "$OUT/console.txt" | tee -a "$SUM"; exit 1; }
+# Interrupt-driven TPM waits: the TCTI's start-up self-test woke on the TPM's
+# interrupt, and the running tabrm still holds it.
+if [ "${IRQ:-1}" != 0 ]; then
+    if grep -q "^tcti-tis: interrupt driven" "$OUT/console.txt" \
+       && grep -q "^ANCHOR-INFO tabrm holds TPM interrupt" "$OUT/console.txt"; then
+        say "HOST PASS the TPM driver is interrupt driven (InterruptAttachThread, IRQ $TPM_IRQ held by tabrm)"
+    else
+        say "HOST INFO the TPM's interrupt did not arrive on this board; the driver polls"
+    fi
+fi
 
 # ---- 4. artifacts out of the console
 extract "$OUT/console.txt"

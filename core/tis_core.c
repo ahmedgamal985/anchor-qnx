@@ -38,6 +38,27 @@ static void pause_us(const tis_dev_t *d, uint32_t us)
     d->hal->sleep_us(d->hal->ctx, us);
 }
 
+/*
+ * One idle step of a wait loop that started at `start` and may last
+ * timeout_us: blocks on the TPM's interrupt in interrupt mode, else sleeps
+ * poll_us. (The wait functions take a const device; the interrupt counter is
+ * statistics only.)
+ */
+static void idle(const tis_dev_t *d, uint64_t start, uint32_t timeout_us)
+{
+    if (d->irq_mode) {
+        uint64_t spent = now_us(d) - start;
+        uint64_t left = spent < timeout_us ? timeout_us - spent : 0;
+        uint32_t slice = left < TIS_IRQ_SLICE_US ? (uint32_t)left : TIS_IRQ_SLICE_US;
+        if (slice == 0)
+            return;
+        if (d->hal->wait_event(d->hal->ctx, slice))
+            ((tis_dev_t *)d)->irq_waits++;
+        return;
+    }
+    pause_us(d, d->poll_us);
+}
+
 void tis_default_timeouts(tis_timeouts_t *to)
 {
     to->a_us = 750000u;          /* TIMEOUT_A */
@@ -61,7 +82,7 @@ static int wait_sts(const tis_dev_t *d, uint32_t mask, uint32_t want,
         }
         if (now_us(d) - start >= timeout_us)
             return TIS_ETIMEDOUT;
-        pause_us(d, d->poll_us);
+        idle(d, start, timeout_us);
     }
 }
 
@@ -75,7 +96,7 @@ static int wait_access(const tis_dev_t *d, uint8_t mask, uint8_t want,
             return TIS_OK;
         if (now_us(d) - start >= timeout_us)
             return TIS_ETIMEDOUT;
-        pause_us(d, d->poll_us);
+        idle(d, start, timeout_us);
     }
 }
 
@@ -94,7 +115,7 @@ static int get_burst(const tis_dev_t *d, uint32_t *burst)
         }
         if (now_us(d) - start >= d->to.d_us)
             return TIS_ETIMEDOUT;
-        pause_us(d, d->poll_us);
+        idle(d, start, d->to.d_us);
     }
 }
 
@@ -191,6 +212,25 @@ int tis_init(tis_dev_t *dev, const tis_hal_t *hal, int locality)
     if (sts != 0xFFFFFFFFu && (sts & TIS_STS_FAMILY_MASK) == TIS_STS_FAMILY_TPM2)
         return TIS_OK;
     return probe_tpm2(dev);
+}
+
+int tis_enable_interrupts(tis_dev_t *dev)
+{
+    if (!dev || !dev->hal || !dev->hal->wait_event)
+        return TIS_EINVAL;
+    wr32(dev, TIS_REG_INT_STATUS, TIS_INT_ALL);           /* clear stale events */
+    wr32(dev, TIS_REG_INT_ENABLE, TIS_INT_GLOBAL_ENABLE | TIS_INT_ALL);
+    dev->irq_mode = 1;
+    return TIS_OK;
+}
+
+void tis_disable_interrupts(tis_dev_t *dev)
+{
+    if (!dev || !dev->hal)
+        return;
+    wr32(dev, TIS_REG_INT_ENABLE, 0);
+    wr32(dev, TIS_REG_INT_STATUS, TIS_INT_ALL);
+    dev->irq_mode = 0;
 }
 
 /* Puts the TPM in the Ready state; discards any pending response. */

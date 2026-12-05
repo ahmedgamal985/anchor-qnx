@@ -34,6 +34,7 @@ typedef struct sim_faults {
     int      crb_interface;      /* INTERFACE_ID says CRB                      */
     uint32_t burst_zero_polls;   /* burst count reads 0 this many times first  */
     uint64_t exec_delay_us;      /* virtual time a command takes               */
+    int      lost_irqs;          /* interrupts are never delivered            */
 } sim_faults_t;
 
 typedef struct sim_tis {
@@ -54,6 +55,8 @@ typedef struct sim_tis {
     uint64_t       clock_us;
     uint64_t       done_at_us;
     uint32_t       zero_polls_left;
+    uint32_t       int_enable;   /* TPM_INT_ENABLE */
+    uint32_t       int_status;   /* TPM_INT_STATUS (pending events) */
 
     /* counters for assertions */
     unsigned       commands_run;
@@ -61,9 +64,13 @@ typedef struct sim_tis {
     unsigned       aborts;
     unsigned       fifo_writes;  /* every write to the data FIFO, accepted or not */
     uint64_t       sleeps;
+    unsigned       irqs;         /* interrupts delivered through wait_event */
+    unsigned       irq_timeouts; /* wait_event calls that ended without one */
 } sim_tis_t;
 
 void sim_init(sim_tis_t *s, sim_process_fn fn, void *user);
 void sim_hal(sim_tis_t *s, tis_hal_t *hal);
+/* Gives the HAL an interrupt wait (hal->wait_event) backed by the simulator. */
+void sim_enable_irq(sim_tis_t *s, tis_hal_t *hal);
 
 #endif

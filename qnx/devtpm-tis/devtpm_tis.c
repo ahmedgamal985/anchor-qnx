@@ -10,8 +10,11 @@
  *
  * Default target: QEMU's tpm-tis device at 0xFED40000 (backed by swtpm).
  *
- * Usage: devtpm-tis [-b base] [-l locality] [-n /dev/tpm0] [-U uid[:gid]] [-S] [-v] [-f]
+ * Usage: devtpm-tis [-b base] [-i irq] [-l locality] [-n /dev/tpm0] [-U uid[:gid]] [-S] [-v] [-f]
  *   -b  physical base address of locality 0 (default 0xFED40000)
+ *   -i  the TPM's interrupt: wait for it instead of polling (attached after
+ *       daemonizing, before -U drops privileges; a one-command self-test
+ *       falls back to polling if no interrupt arrives)
  *   -l  locality to use, 0..4 (default 0)
  *   -n  path to register (default /dev/tpm0)
  *   -U  after start-up, run as this user with every ability denied and locked
@@ -41,6 +44,7 @@
 #include "tis_core.h"
 #include "tpm2_cmd.h"
 #include "../common/tis_owner.h"
+#include "../common/tis_irq.h"
 
 #define DEFAULT_PATH "/dev/tpm0"
 
@@ -69,7 +73,10 @@ static void hw_sleep(void *c, uint32_t us)
     nanosleep(&ts, NULL);
 }
 
-static const tis_hal_t g_hal = { NULL, hw_rd8, hw_rd32, hw_wr8, hw_wr32, hw_now, hw_sleep };
+static tis_irq_t g_irq;
+static int hw_wait_event(void *c, uint32_t max_us) { (void)c; return tis_irq_wait(&g_irq, max_us); }
+
+static tis_hal_t g_hal = { NULL, hw_rd8, hw_rd32, hw_wr8, hw_wr32, hw_now, hw_sleep, NULL };
 
 /* ---------- device state (one opener at a time) ---------- */
 
@@ -236,7 +243,7 @@ static int tpm_notify(resmgr_context_t *ctp, io_notify_t *msg, RESMGR_OCB_T *ocb
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: devtpm-tis [-b base] [-l locality] [-n path] [-U uid[:gid]] [-S] [-v] [-f]\n");
+    fprintf(stderr, "usage: devtpm-tis [-b base] [-i irq] [-l locality] [-n path] [-U uid[:gid]] [-S] [-v] [-f]\n");
     exit(EXIT_FAILURE);
 }
 
@@ -279,6 +286,32 @@ static int send_startup(void)
 }
 
 
+/* -i irq: interrupt-driven waits, checked with one TPM2_GetRandom. */
+static void use_interrupt(int irq)
+{
+    static const uint8_t gr[] = { 0x80,0x01, 0,0,0,0x0C, 0,0,0x01,0x7B, 0x00,0x08 };
+    uint8_t r[32];
+    size_t rl = 0;
+    int rc = tis_irq_start(&g_irq, irq, g_regs, &g_dev.tis);
+
+    if (rc != 0) {
+        logmsg(SLOG2_WARNING, "IRQ %d: cannot attach (%s); polling", irq, strerror(rc));
+        return;
+    }
+    g_hal.wait_event = hw_wait_event;
+    if (tis_enable_interrupts(&g_dev.tis) != TIS_OK)
+        return;
+    g_dev.tis.irq_waits = 0;
+    if (tis_transmit(&g_dev.tis, gr, sizeof gr, r, sizeof r, &rl) == TIS_OK && g_dev.tis.irq_waits > 0) {
+        logmsg(SLOG2_INFO, "interrupt driven, IRQ %d (self-test: %u interrupts for one command)",
+               irq, g_dev.tis.irq_waits);
+        return;
+    }
+    tis_disable_interrupts(&g_dev.tis);
+    tis_irq_stop(&g_irq);
+    logmsg(SLOG2_WARNING, "IRQ %d: no interrupt in the self-test; polling", irq);
+}
+
 /*
  * -U uid[:gid]: once the registers are mapped and the path is attached, the
  * driver needs no privilege at all. Switch to the given user, then deny and
@@ -311,14 +344,15 @@ int main(int argc, char **argv)
 {
     uint64_t base = TIS_BASE_ADDRESS;
     const char *path = DEFAULT_PATH, *drop_to = NULL;
-    int locality = 0, skip_startup = 0, foreground = 0, opt, rc;
+    int locality = 0, skip_startup = 0, foreground = 0, irq = -1, opt, rc;
     resmgr_attr_t rattr;
     dispatch_t *dpp;
     dispatch_context_t *ctp;
 
-    while ((opt = getopt(argc, argv, "b:l:n:U:Svf")) != -1) {
+    while ((opt = getopt(argc, argv, "b:i:l:n:U:Svf")) != -1) {
         switch (opt) {
         case 'b': base = strtoull(optarg, NULL, 0); break;
+        case 'i': irq = atoi(optarg); break;
         case 'l': locality = atoi(optarg); break;
         case 'n': path = optarg; break;
         case 'U': drop_to = optarg; break;
@@ -385,6 +419,8 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     tis_owner_update(&g_owner);              /* the daemon is the owner now */
+    if (irq >= 0)
+        use_interrupt(irq);                  /* in the daemon, while it may still attach */
     if (drop_to && drop_privileges(drop_to) != 0) {
         logmsg(SLOG2_ERROR, "cannot drop privileges to %s: %s", drop_to, strerror(errno));
         return EXIT_FAILURE;
