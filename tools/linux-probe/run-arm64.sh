@@ -18,7 +18,7 @@ cd "$OUT"
 
 # 1. A stock Debian arm64 kernel (PL011 serial console, devtmpfs, /dev/mem built in).
 KURL="https://deb.debian.org/debian/dists/bookworm/main/installer-arm64/current/images/netboot/debian-installer/arm64/linux"
-[ -f linux ] || { curl -fsSL -o linux "$KURL"; echo "kernel: $KURL"; }
+[ -f linux ] || { curl -fsSL --max-time 180 --retry 3 -o linux "$KURL"; echo "kernel: $KURL"; }
 
 # 2. The probe, cross-built static, as /init of an initramfs.
 aarch64-linux-gnu-gcc -std=c11 -O2 -Wall -Wextra -Werror -static -DPROBE_BASE=0x0C000000 \

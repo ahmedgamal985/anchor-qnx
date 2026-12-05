@@ -307,6 +307,32 @@ if [ -e /proc/boot/secpol.bin ]; then   # secure mode: the policy is in force
       "on -T anchor_untrusted_t /system/bin/tpm2_getrandom --version"
     expect_fail "under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)" \
       "on -T anchor_untrusted_t /system/bin/tpm2_getrandom --hex 8"
+    # Root attack: a compromised program running as root (uid 0) in a confined
+    # type of its own (anchor_attacker_t), as a product runs every service.
+    # Each refusal comes with a control showing the same action works for the
+    # test console, so a refusal is the policy, not a broken command.
+    ATT="on -T anchor_attacker_t"
+    RPID2=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /tabrm$/ {print $1; exit}')
+    check "root attack: the attacker runs programs as root (uid 0) in its confined type" \
+      "$ATT /proc/boot/ksh -c 'test \$(id -u 2>/dev/null || echo 0) = 0 && /system/bin/tpm2_getrandom --version'"
+    expect_fail "root attack: root cannot reach the TPM (cannot extend PCRs or fake an approved model)" \
+      "$ATT /system/bin/tpm2_getrandom --hex 8"
+    expect_fail "root attack: root cannot take the model loader's type" \
+      "$ATT on -T anchor_model_loader_t /system/bin/tpm2_getrandom --version"
+    expect_fail "root attack: root cannot start a program as tabrm's type" \
+      "$ATT on -T tabrm_t /system/bin/tpm2_getrandom --version"
+    if [ -n "$RPID2" ] && kill -0 "$RPID2" 2> /dev/null; then
+        expect_fail "root attack: root cannot signal or stop tabrm (pid $RPID2; the console can)" \
+          "$ATT /proc/boot/ksh -c 'kill -0 $RPID2'"
+    fi
+    if [ -n "$RPID2" ] && pidin -p "$RPID2" mem 2> /dev/null | grep -qE 'libc|tabrm'; then
+        expect_fail "root attack: root cannot read tabrm's memory map (the console can)" \
+          "$ATT pidin -p $RPID2 mem 2> /dev/null | grep -qE 'libc|tabrm'"
+    else
+        echo "ANCHOR-INFO root attack: tabrm's memory map is not readable from the console either"
+    fi
+    check "root attack: tabrm is still running and serving the TPM" \
+      "test \"\$(pidin -F '%a %N' | awk '\$2 ~ /tabrm\$/ {print \$1; exit}')\" = \"$RPID2\" && tpm2_getrandom --hex 8"
 fi
 if [ ! -e /dev/tpmrm0 ]; then   # keep the rest of the test going
     tabrm -C /proc/boot/anchor-tabrm.cfg > /dev/null 2>&1; waitfor /dev/tpmrm0 10 > /dev/null 2>&1

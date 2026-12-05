@@ -95,12 +95,16 @@ jobs:
       - name: TIS core against QEMU's real tpm-tis device (Linux guest + swtpm)
         run: bash tools/linux-probe/run.sh
       - name: TIS core on 64-bit Arm (QEMU virt board, sysbus tpm-tis-device + swtpm)
+        timeout-minutes: 15
         run: |
           sudo apt-get install -y -qq qemu-system-arm gcc-aarch64-linux-gnu
           bash tools/linux-probe/run-arm64.sh
       - name: QNX6 file-system reader (PCR 8 prediction from the disk image)
+        if: ${{ !cancelled() }}
         run: python3 host/test_fsimage.py
       - name: Attestation suite against swtpm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: bash tools/e2e-host.sh
       - name: Keep the attestation report pages
         if: always()

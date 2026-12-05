@@ -19,6 +19,12 @@ value matches the prediction exactly, for the release image and for an attacker'
 **Then every file.** Early in the IFS start-up script, Anchor measures every file of the image
 into PCR 9 with a TCG event log, so the verifier can say which file differs.
 
+**Then the file systems.** The moment QNX has mounted its partitions, before networking, sshd
+or the post-start-up script run, Anchor measures the whole system partition, the device's `/etc`
+(`/data/var/etc`: passwd, shadow, group, ...) and root's SSH settings into PCR 8, each file with
+its owner and permission bits. `host/anchor_fsimage.py` predicts PCR 8 by reading the QNX6
+partitions of the disk image the build produced.
+
 **Identity comes from the TPM maker:**
 
 ```
@@ -31,11 +37,12 @@ into PCR 9 with a TCG event log, so the verifier can say which file differs.
    | only for a key with the AK's exact name, inside the same TPM
  Attestation key (AK): restricted, fixedTPM signing key
    | signs
- Quote over PCR 4 + PCR 9 + the verifier's fresh nonce
-   | PCR 4 equals the release pipeline's prediction, and PCR 9 the replay of
- Event log (TCG crypto-agile format): one SHA-256 per boot-image file
+ Quote over PCR 4 + PCR 8 + PCR 9 + the verifier's fresh nonce
+   | PCR 4 equals the release pipeline's prediction; PCR 8 and PCR 9 the replay of
+ Event log (TCG crypto-agile format): one SHA-256 per file
    | compared with
- Allowlist: exactly the files of the release boot image (none missing, none extra)
+ Allowlists: exactly the release boot image's files (PCR 9) and the release
+ file systems' files, owners and modes (PCR 8): none missing, none extra
 ```
 
 A break anywhere gives a named reason: an unknown CA, a key from another TPM, an old quote, an
@@ -64,8 +71,15 @@ MISSING file.
 The TPM Interface Specification FIFO protocol with no OS calls: locality request and release,
 command ready, burst-count-paced writes, Expect and Data Available handling, response length
 checks, cancel and timeouts. The OS supplies a small table (`tis_hal_t`): 8/32-bit register
-reads and writes, a clock and a sleep. The same file runs in unit tests, in a Linux guest
-against QEMU, and in both QNX components.
+reads and writes, a clock and a sleep, and optionally `wait_event` (sleep until the TPM's
+interrupt). The same file runs in unit tests, in a Linux guest against QEMU, and in both QNX
+components.
+
+- With `tis_enable_interrupts()` the core turns on the TPM's interrupts (dataAvail, stsValid,
+  localityChange, commandReady) and waits on `wait_event` instead of sleeping between status
+  reads. Each wait is capped at 10 ms, so a lost interrupt costs one slice, never a hang. The
+  simulator raises the same interrupts (and can lose them); the unit tests check that 200
+  commands complete with no polling sleep at all.
 
 - `tis_init()` accepts a TPM 2.0 whose STS family bits read zero (QEMU's `tpm-tis` does this
   while idle) by asking the chip with `TPM2_GetCapability`, and rejects TPM 1.2 and CRB chips.
@@ -86,6 +100,11 @@ Anchor provides one:
 - maps the registers with `mmap_device_memory()`, runs each command synchronously through the
   TIS core, and sends `TPM2_Startup` at load when asked (accepting "already started");
 - `cancel` reports not implemented; `getPollHandles` reports none (calls are synchronous).
+- `irq=N` makes it interrupt driven (`qnx/common/tis_irq.h`): a thread attaches with QNX 8.0's
+  `InterruptAttachThread()`, blocks in `InterruptWait()`, acknowledges `TPM_INT_STATUS` and
+  wakes the waiting command through a `CLOCK_MONOTONIC` condition variable. At load it runs one
+  `TPM2_GetRandom` as a self-test and prints how many interrupts it saw; with none, it gives
+  the interrupt back and polls. `pidin irqs` shows the interrupt held by `tabrm`.
 
 With it, QNX's own `tpm2-tools`, tss2 libraries and `tabrm` work unchanged.
 
@@ -100,6 +119,7 @@ For systems that do not run `tabrm`: a resource manager with the Linux `/dev/tpm
   deny and lock every ability, so a compromised driver can neither map other memory nor regain
   root.
 - Daemonizes with `procmgr_daemon()` and logs to slog2.
+- `-i irq` waits on the TPM's interrupt, as the TCTI does, before it drops its abilities.
 
 ### apps/anchor-measure
 
@@ -121,6 +141,10 @@ entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TC
   the ELF header, every program header, and each non-writable `PT_LOAD` segment framed by its
   offset and size. QNX's start-up code fills in the kernel's writable data at every boot, so
   that data is left out; anything that decides what code runs is in.
+- `-S` is file-system mode, for mounted partitions: a symbolic link is measured as the link
+  (its target), never followed; a regular file's digest covers its owner, group and permission
+  bits (setuid included) with its contents; devices and pipes are never opened. The digest is
+  SHA-256("ANCHOR-FS-1 " | kind | mode & 07777 | uid | gid | SHA-256(data)).
 
 The transports (device, TCTI, TCP) live in `apps/common/anchor_tpm.c`, shared with
 `anchor-infer`.
@@ -158,8 +182,12 @@ or a network output that is not finite, is decided BRAKE.
 - `anchor-boot.sh` runs `anchor-measure -r -k /proc/boot`: every file of the image into PCR 9
   before the system partition is mounted or any service starts. The logs go to
   `/dev/shmem/anchor-events.bin` (TCG) and `/dev/shmem/anchor-events.jsonl`.
-- PCR use: 4 = firmware's measurement of the boot image (UEFI boot), 9 = every file of the
-  image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
+- `startup_postfs.custom` runs in QNX's start-up script right after `mount_fs.sh`: `anchor-measure
+  -S -r` of `/data/home/root/.ssh`, `/data/var/etc` and `/system` into PCR 8, before any program
+  on them starts. (The one exception is `/system/bin/cleanup_tmp`, which `mount_fs.sh` itself
+  runs; it is measured with the rest, after it ran.)
+- PCR use: 4 = firmware's measurement of the boot image (UEFI boot), 8 = file systems after
+  mount, 9 = every file of the image, 11 = AI model, 16 = debug. (Host tests use 10 for programs.)
 
 ### Least privilege and the QNX security policy
 

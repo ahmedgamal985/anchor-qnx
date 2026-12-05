@@ -499,6 +499,33 @@ python3 "$ROOT/host/anchor_report.py" --verify "$OUT/verify.json" --log "$D/even
     --title "QNX OS 8.0 on QEMU $ARCH$([ "${TAMPER:-0}" = 1 ] && echo ', attacker-built boot image and planted SSH key')" > /dev/null \
     || say "HOST FAIL attestation report"
 
+# Evidence bundle for the offline replay (tools/anchor-replay.py): exactly what
+# the device sent the verifier, plus what the release pipeline computed, so
+# anyone can re-check this run's verdict later without QNX or a TPM.
+SCEN=release; [ "${TAMPER:-0}" = 1 ] && SCEN=tamper; [ "${ROLLBACK:-0}" = 1 ] && SCEN=rollback
+[ "${SECPOL:-}" = secure ] && SCEN="$SCEN-secure"
+RP="$RES/replay/$ARCH-$BOOT-$SCEN"
+rm -rf "$RP" && mkdir -p "$RP/ca"
+for f in quote.msg quote.sig events.bin events.jsonl ak.pub ek.pub ekcert.der nv.msg nv.sig pcr4.bin; do
+    [ -s "$D/$f" ] && cp "$D/$f" "$RP/"
+done
+cp "$OUT/allow.json" "$OUT/allow-fs.json" "$RP/" 2>/dev/null
+[ "$BOOT" = uefi ] && cp "$OUT/release-pcr4.bin" "$RP/"
+cp "${CA_CERTS[@]}" "$RP/ca/" 2>/dev/null
+echo "$NONCE" > "$RP/nonce.hex"
+python3 - "$RP/meta.json" "$ARCH" "$BOOT" "$SCEN" "$RELEASE" "$SUM" <<'EOF'
+import datetime, json, sys
+out, arch, boot, scen, release, summ = sys.argv[1:]
+lines = open(summ, encoding="utf-8", errors="replace").read().splitlines()
+act = [l for l in lines if "decrypted our challenge" in l]
+json.dump({"arch": arch, "boot": boot, "scenario": scen, "release": int(release),
+           "captured": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "credential_activation": "PASS" if act and act[0].startswith("HOST PASS") else "FAIL",
+           "uname": next((l.split("ANCHOR-INFO system ", 1)[1] for l in lines if "ANCHOR-INFO system " in l), "")},
+          open(out, "w"), indent=1)
+EOF
+say "evidence bundle for the offline replay: ${RP#"$ROOT"/} ($(ls "$RP" | wc -l) files)"
+
 # Count our own checks only; the quoted verifier lines ("  verifier: FAIL ...")
 # are the expected output of the tamper scenario, not failures of this run.
 p=$(grep -v "verifier:" "$SUM" | grep -c "PASS"); f=$(grep -v "verifier:" "$SUM" | grep -c "FAIL")

@@ -31,3 +31,19 @@ allow { console_t default anchor_model_loader_t anchor_untrusted_t } { console_t
 allow { console_t default } { tabrm_t tabrm_t__run } : channel connect;
 allow_attach console_t /...;
 allow_attach default /...;
+
+# anchor_attacker_t: a compromised program that got root (uid 0) but runs, like
+# every service of a product, in a type of its own. It may run programs and
+# use the file system, pipes and the console, nothing more: no other process
+# types, no debugging, no signals to other users' processes, no TPM. The
+# self-test shows what root cannot do in it.
+type anchor_attacker_t;
+allow anchor_attacker_t self:ability {
+    spawn fork prot_exec map_fixed public_channel getid session pgrp umask rlimit sigev_thread
+    channel_connect:console_t,default,devb_t,devb_t__run,devc_pty_t,devc_pty_t__run,devc_t,devc_t__run,pipe_t,pipe_t__run,slogger_t,slogger_t__run
+};
+allow anchor_attacker_t { console_t default devb_t devb_t__run devc_pty_t devc_pty_t__run devc_t devc_t__run
+        pipe_t pipe_t__run slogger_t slogger_t__run } : channel connect;
+allow { console_t default } self:ability {
+    settypeid:anchor_attacker_t
+};
