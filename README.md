@@ -33,12 +33,13 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 
 | | Result on QNX OS 8.0 | Log |
 |---|---|---|
-| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4 and PCR 9 as predicted before boot, all 104 files of the x86 image, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
-| Same image rebuilt with one implant | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
+| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4, PCR 9 and PCR 8 as predicted before boot: all 104 files of the boot image and 273 of the file systems, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
+| Same image rebuilt with an implant and a planted root SSH key | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` and `/data/home/root/.ssh/authorized_keys` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
 | Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
 | Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
-| Whole system under a QNX security policy, booted through UEFI firmware | 51/51; only the model loader may reach the TPM (50/50 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
-| All of it on 64-bit Arm | 46/46, 45/45, 46/46, 50/50 | [qnx-arm-*.txt](docs/evidence/) |
+| Whole system under a QNX security policy, booted through UEFI firmware | 62/62; only the model loader may reach the TPM, and root in a confined type cannot reach it, stop `tabrm` or read its memory (61/61 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
+| All of it on 64-bit Arm | 50/50, 50/50, 50/50, 61/61 | [qnx-arm-*.txt](docs/evidence/) |
+| Re-check all 11 recorded devices yourself, no QNX or TPM needed | `python3 tools/anchor-replay.py`: 6 TRUSTED and 5 NOT TRUSTED, each as expected, in seconds | [fleet page](docs/evidence/fleet/index.html) |
 
 Demo video (under 3 minutes): see the Devpost page. Every terminal line in it is copied from
 the logs above.
@@ -109,23 +110,26 @@ are mounted, before any program on them starts. None of it needs a kernel change
 
 | What | Where | Proof |
 |---|---|---|
-| TPM TIS protocol, portable C11, no OS calls | [core/tis_core.c](core/tis_core.c) | 20 unit tests (187 checks) under ASan and UBSan against a register-level simulator with 13 injectable faults; 96.7% of lines and 97.7% of branches executed |
-| The tests catch real bugs | [tools/mutation_check.py](tools/mutation_check.py) | 10 deliberate bugs injected into the core, 10 caught |
+| TPM TIS protocol, portable C11, no OS calls | [core/tis_core.c](core/tis_core.c) | 25 unit tests (613 checks) under ASan and UBSan against a register-level simulator with 14 injectable faults (lost interrupts included); 96.6% of lines and 97.9% of branches executed |
+| The tests catch real bugs | [tools/mutation_check.py](tools/mutation_check.py) | 12 deliberate bugs injected into the core, 12 caught |
 | A hostile TPM cannot break the driver | [fuzz/](fuzz/) | libFuzzer plays a chip that returns anything: about 1.1 million inputs to the TIS core and 48 million to the command parsers per CI run, no crash, overrun or hang |
 | Works against real TPM 2.0 device models, x86 and Arm | [tools/linux-probe/](tools/linux-probe/) | the same core drives QEMU's `tpm-tis` (x86) and `tpm-tis-device` (Arm virt board) with swtpm from bare Linux guests: 11/11 and 12/12 |
 | TSS2 TCTI module for QNX's `tabrm` | [qnx/tcti-tis/tcti_tis.c](qnx/tcti-tis/tcti_tis.c) | `tabrm` serves `/dev/tpmrm0` through it; QNX's own `tpm2-tools` work unchanged |
 | Standalone `/dev/tpm0` resource manager | [qnx/devtpm-tis/devtpm_tis.c](qnx/devtpm-tis/devtpm_tis.c) | one user at a time, partial reads, `poll()`; `-U` drops to a user and locks every ability |
 | Measured boot rooted in firmware | [host/anchor_firmware.py](host/anchor_firmware.py), [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | OVMF measures the QNX image into PCR 4 before it runs; the host's prediction (Authenticode hash, checked against `osslsigncode`) matches the TPM exactly |
 | Every file of the boot image measured | [image/anchor-boot.sh](image/anchor-boot.sh), [apps/anchor-measure/](apps/anchor-measure/anchor_measure.c) | 104 files, hidden files and sub-directories included, into PCR 9 at early boot; the kernel by its ELF headers and read-only segments, because QNX patches its data at every boot |
+| File systems measured after mount | [startup_postfs.custom](image/local/snippets/startup_postfs.custom), `anchor-measure -S`, [host/anchor_fsimage.py](host/anchor_fsimage.py) | `/system`, `/etc` and root's SSH keys (273 files and links on x86, 276 on Arm) into PCR 8 before any of their programs run: owner, permission bits and contents of each, links as links; the host predicts PCR 8 from the disk image's QNX6 partitions, and the verifier names a planted key or a changed `shadow` |
+| Interrupt-driven TPM waits | [qnx/common/tis_irq.h](qnx/common/tis_irq.h) | `tabrm` and `devtpm-tis` attach the TPM's interrupt (IRQ 5 on x86, 144 on Arm; `pidin` shows it in every log) and a self-test counts one interrupt per command; a lost interrupt costs one 10 ms slice |
 | Standard TCG event log | `anchor-measure -b` | QNX's own `tpm2_eventlog` on the device and `tpm2_eventlog` on the host replay it to the signed PCR |
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py) | signature, fresh nonce, PCR selection, log replay, PCR 4, and the exact file set: names every CHANGED, UNKNOWN and MISSING file |
 | Chain of trust to the TPM maker | [host/anchor_credential.py](host/anchor_credential.py) | EK certificate chains to the manufacturer CA; the AK is proven to be in the same TPM by credential activation; a look-alike CA and a challenge for another TPM are rejected |
 | Secrets only the release image can use | [image/anchor-selftest.sh](image/anchor-selftest.sh) | data key sealed to the predicted PCR 4 + PCR 9 opens on the release image and stays locked on an attacker's; AI actuator key sealed to PCR 11, and only the model loader's process type may reach the TPM, so nothing else can fake PCR 11 |
-| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **51/51** through UEFI firmware, **50/50** with direct boot |
+| Least privilege and a QNX security policy | [image/secpol/anchor.secpol](image/secpol/anchor.secpol) | `tabrm` as user 40 from boot, physical memory limited to the TPM window, a second driver refused; the whole system under `mkqnximage --secpol=secure`: **62/62** through UEFI firmware, **61/61** with direct boot; a root process in a confined type cannot reach the TPM, take the model loader's or `tabrm`'s type, signal `tabrm` or read its memory |
 | No rollback to an older signed release | [host/anchor_verify.py](host/anchor_verify.py), [image/anchor-selftest.sh](image/anchor-selftest.sh) | a monotonic counter in the TPM's NV memory records the newest release the device has run; the TPM signs it (`TPM2_NV_Certify`) with the attestation key and the verifier checks it and the counter's name. A genuine older release booted on a device that ran a newer one: NOT TRUSTED |
 | Attested AI model | [apps/anchor-infer/](apps/anchor-infer/anchor_infer.c), [apps/anchor-actuator/](apps/anchor-actuator/anchor_actuator.c), [tools/train-model.py](tools/train-model.py) | the loader measures the exact bytes it runs into PCR 11 first; the approved model brakes for every obstacle and drives the brake controller; a backdoored model (383/400 vs 381/400 on ordinary scenarios, 0/12 braked when triggered) is refused the actuator key and its commands are rejected; the model parser is fuzzed |
 | Verifier decision as a page | [host/anchor_report.py](host/anchor_report.py) | one self-contained HTML report per run (verdict, chain of trust, every file) |
-| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **47/47**, direct boot **46/46**; attacker-built image NOT TRUSTED in both (**46/46**, **45/45**); rollback to the older release NOT TRUSTED (**47/47**); secure mode **51/51** through UEFI firmware and **50/50** with direct boot. On 64-bit Arm (QEMU virt): release **46/46**, attacker image **45/45**, rollback **46/46**, secure mode **50/50**. Logs and reports: [docs/evidence/](docs/evidence/) |
+| Full system on QNX 8.0 | [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | UEFI boot **51/51**, direct boot **50/50**; attacker-built image NOT TRUSTED in both (**51/51**, **50/50**); rollback to the older release NOT TRUSTED (**51/51**); secure mode **62/62** through UEFI firmware and **61/61** with direct boot. On 64-bit Arm (QEMU virt): release **50/50**, attacker image **50/50**, rollback **50/50**, secure mode **61/61**. Logs and reports: [docs/evidence/](docs/evidence/) |
+| Evidence anyone can re-check | [tools/anchor-replay.py](tools/anchor-replay.py), [docs/evidence/replay/](docs/evidence/replay/) | what the 11 QNX devices sent the verifier (quote, signature, event log, EK certificate, release counter) is kept; the replay runs the whole verifier chain again with no TPM and writes a [fleet status page](docs/evidence/fleet/index.html); CI runs it on every commit |
 
 ## Results from the latest QNX 8.0 run (UEFI boot)
 
@@ -142,28 +146,36 @@ ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
 ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ```
 
-The same image rebuilt by an attacker with one extra file, booted the same way and checked
-against the release build's predictions and allowlist:
+The same image rebuilt by an attacker with one extra program and an SSH key planted for
+root, booted the same way and checked against the release build's predictions and allowlists:
 
 ```
 PASS  quote signed by the device's attestation key
 PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCR (log not edited)  (TCG binary log, pcr9 replays to 7cb57df02ddeab23...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4207d1442ad57969...)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 7efd0aabbdc7c60b..., pcr9 replays to 9a15bd330076b98e...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 37bed87fbfb90732...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
+CHANGED  /proc/boot/build/data.build
 CHANGED  /proc/boot/build/ifs.build
 CHANGED  /proc/boot/build/options
 CHANGED  /proc/boot/build/options.inc
 CHANGED  /proc/boot/build.date
 CHANGED  /proc/boot/qtd_public_key.pem
+CHANGED  /data/var/etc/build.date
+CHANGED  /data/var/etc/shadow
+CHANGED  /system/etc/anchor/actuator.key
+CHANGED  /system/etc/build.date
 UNKNOWN  /proc/boot/rogue-service  ecaa4a3f...
+UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f...
 NOT TRUSTED
 ```
 
 The firmware's PCR 4 exposes the attacker's image before any of it runs, so even an image
 whose own measuring code lies cannot pass. The verifier still names what changed: the implant,
-and the image build files that show it was not built by the release pipeline. The vehicle data
+the planted key, and the build files, password file and keys that show it was not built by
+the release pipeline. The vehicle data
 key stays locked on that image.
 
 ### Rollback to an older genuine release
@@ -179,6 +191,7 @@ the signature, the counter's name (its index and attributes) and the value.
 ```
 PASS  firmware measured the release boot image before it ran (PCR 4)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
 FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
 NOT TRUSTED
 ```
@@ -282,17 +295,21 @@ sudo apt-get install qemu-system-x86 qemu-system-arm gcc-aarch64-linux-gnu swtpm
 bash tools/linux-probe/run.sh
 bash tools/linux-probe/run-arm64.sh
 
-# 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report, attested AI model (30 checks)
+# 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report, attested AI model,
+#    file systems in PCR 8, offline replay (37 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
 #    non-commercial license works)
-BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 47 checks
+BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 51 checks
 BOOT=uefi TAMPER=1 bash tools/qnx-e2e.sh     # attacker-built image, must be NOT TRUSTED
 BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh   # genuine older release, must be NOT TRUSTED
-bash tools/qnx-e2e.sh                        # direct boot: 46 checks
+bash tools/qnx-e2e.sh                        # direct boot: 50 checks
 SECPOL=secure bash tools/qnx-e2e.sh          # whole system under a QNX security policy
 ARCH=aarch64le bash tools/qnx-e2e.sh         # the same on 64-bit Arm (QEMU virt board)
+
+# 5. Re-check the recorded QNX evidence without QNX or a TPM (python3 + cryptography)
+python3 tools/anchor-replay.py               # 11 devices, writes fleet.html
 ```
 
 Results land in `build/qnx-e2e*/`: summary, console log, event logs, verifier output and the

@@ -49,7 +49,7 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
   `tools/qnx-e2e.sh`.
 - **Output from QNX:** every log in `docs/evidence/` starts with the target's own `uname -a`
   (`QNX anchor 8.0.0 ... x86pc x86_64`, or `QEMU_virt aarch64le` on Arm) and the `qcc` version,
-  then the on-target self-test lines and the pass count (for example `qnx-uefi-secure.txt`: 51/51).
+  then the on-target self-test lines and the pass count (for example `qnx-uefi-secure.txt`: 62/62).
 - **In the video:** 0:38 the QNX 8.0 image boots through UEFI; 0:53 Anchor measures the image on
   QNX; 1:51 the AI model runs on QNX under its security policy; 2:23 `pidin` shows the driver's
   abilities on QNX.
@@ -106,8 +106,8 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 
 - A portable C11 implementation of the TPM Interface Specification FIFO protocol, with no OS
   calls, used unchanged in unit tests, Linux guests on x86 and Arm, and both QNX components.
-- Testing at every level: 20 unit tests against a register-level TIS simulator with 13
-  injectable chip faults (96.7% line coverage), mutation testing (10 of 10 injected bugs
+- Testing at every level: 25 unit tests (613 checks) against a register-level TIS simulator with 14
+  injectable chip faults (96.6% line coverage), mutation testing (12 of 12 injected bugs
   caught), libFuzzer playing a hostile TPM chip (about 1.1 million inputs to the TIS core and
   48 million to the command parsers per CI run) and fuzzing the model parser, 180,000 crafted
   inputs to the verifier's parsers per CI run, `gcc -fanalyzer`, cppcheck, shellcheck and pyflakes with no warnings.
@@ -149,16 +149,19 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 
 ## Accomplishments that we're proud of
 
-- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 47/47, attacker image
-  46/46, rollback 47/47, direct boot 46/46 and 45/45, secure mode through UEFI firmware 51/51
-  (50/50 with direct boot). 64-bit Arm: 46/46,
-  45/45, 46/46, 50/50. Logs and verifier reports are in the repository.
+- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 51/51, attacker image
+  51/51, rollback 51/51, direct boot 50/50 and 50/50, secure mode through UEFI firmware 62/62
+  (61/61 with direct boot). 64-bit Arm: 50/50, 50/50, 50/50, 61/61. Logs, verifier reports
+  and the evidence of all 11 devices are in the repository, and anyone can re-verify that
+  evidence in seconds without QNX or a TPM (`tools/anchor-replay.py`).
 - A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
   never got the actuator key.
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the
-  verifier still names the implant; the vehicle data key stays locked on it.
-- The host predicts the firmware's PCR 4 and Anchor's PCR 9 from the release image alone, and
-  the TPM agrees to the bit.
+  verifier still names the implant and the SSH key planted for root; the vehicle data key stays
+  locked on it.
+- The host predicts the firmware's PCR 4, Anchor's PCR 9 (boot image) and PCR 8 (file
+  systems, read straight from the disk image's QNX6 partitions) from the release build alone,
+  and the TPM agrees to the bit.
 - The verifier traces trust from the quote to the TPM maker's certificate, and rejects a
   look-alike CA and a challenge meant for another TPM.
 
