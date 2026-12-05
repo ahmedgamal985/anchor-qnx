@@ -49,27 +49,27 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <div class="step"><span class="tag ok">PASS</span><div>replayed QNX quote is rejected</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>the vehicle data key stays locked on the tampered image</div></div>
 <div class="step"><span class="tag ok">PASS</span><div>quote signed by the device&#x27;s attestation key<div class="detail"></div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 1d0f41102fd85f39a1f521be4b74078a</div></div></div>
-<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCRs (log not edited)<div class="detail">TCG binary log, pcr8 replays to 7efd0aabbdc7c60b..., pcr9 replays to 9a15bd330076b98e...</div></div></div>
-<div class="step"><span class="tag bad">FAIL</span><div>firmware measured the release boot image before it ran (PCR 4)<div class="detail">PCR 4 37bed87fbfb90732...</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>quote is fresh (contains our nonce)<div class="detail">nonce 8e5c2e6be485eef7e0b2e897a4f92dd8</div></div></div>
+<div class="step"><span class="tag ok">PASS</span><div>event log matches the quoted PCRs (log not edited)<div class="detail">TCG binary log, pcr8 replays to d2868d5fb9de4a0b..., pcr9 replays to 02207f2cde3108e6...</div></div></div>
+<div class="step"><span class="tag bad">FAIL</span><div>firmware measured the release boot image before it ran (PCR 4)<div class="detail">PCR 4 7c6d3ab5b83d8c06...</div></div></div>
 <div class="step"><span class="tag bad">FAIL</span><div>measured files are exactly the release image&#x27;s files<div class="detail">105 files measured, 104 expected</div></div></div>
 <div class="step"><span class="tag bad">FAIL</span><div>file systems after mount are exactly the release&#x27;s (PCR 8: /system, /etc, root&#x27;s SSH keys)<div class="detail">274 files measured, 273 expected</div></div></div>
 <div class="step"><span class="tag ok">PASS</span><div>no rollback: the TPM&#x27;s release counter matches the booted release<div class="detail">counter 2 = release 2</div></div></div>
 </div>
 <h2>Boot image, file by file (PCR 9)</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: 46c9b0420ea94c5f&hellip;</div></td><td class="hash">b81e6a1feeeb6b9d&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build.date<div class="detail">release: d2aaa64f962600fc&hellip;</div></td><td class="hash">32418c8277e095a5&hellip;</td></tr>
 <tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/data.build<div class="detail">release: 58d50c91810334a2&hellip;</div></td><td class="hash">78a0f2130225bb26&hellip;</td></tr>
 <tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/ifs.build<div class="detail">release: 184914980448491c&hellip;</div></td><td class="hash">14191cb9a47f9309&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: e8002c3bd2103d7e&hellip;</div></td><td class="hash">8e0358246b451330&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: e6f52f193c7aabbe&hellip;</div></td><td class="hash">28b4128e6e87a4d9&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: b3285e420f918e49&hellip;</div></td><td class="hash">a4f138a2953081b7&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options<div class="detail">release: 4a14a3999acdb1fd&hellip;</div></td><td class="hash">1db89954966ea482&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/build/options.inc<div class="detail">release: fccf40f2f74c5fd1&hellip;</div></td><td class="hash">e05ee181ab9bef52&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/proc/boot/qtd_public_key.pem<div class="detail">release: a19521cbb89c12d8&hellip;</div></td><td class="hash">50987bee308c4c12&hellip;</td></tr>
 <tr class="unknown"><td><span class="tag bad">UNKNOWN</span></td><td class="path">/proc/boot/rogue-service</td><td class="hash">ecaa4a3ff0bdbb42&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/ability</td><td class="hash">81fe71778559e43e&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-boot.sh</td><td class="hash">bf756ec7a8563193&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-measure</td><td class="hash">a7b79162aa54d3bd&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-release</td><td class="hash">53c234e5e8472b6a&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/anchor-tabrm.cfg</td><td class="hash">dcfedbe15274bda0&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">a724d41815ab3f9d&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/build/system.build</td><td class="hash">e0826f5ff4600d23&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cam-disk.so</td><td class="hash">6c156035bcefddf6&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/cat</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/proc/boot/chmod</td><td class="hash">cbf19920bbbaac24&hellip;</td></tr>
@@ -165,10 +165,10 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 </table></div>
 <h2>File systems after mount, file by file (PCR 8: owner, permissions, contents)</h2><div class="card"><table><tr><th>Status</th><th>File</th><th class="hash">Measured SHA-256</th></tr>
 <tr class="unknown"><td><span class="tag bad">UNKNOWN</span></td><td class="path">/data/home/root/.ssh/authorized_keys</td><td class="hash">1a198d0f9c512ee4&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/build.date<div class="detail">release: 0466e86722e8635d&hellip;</div></td><td class="hash">d8330ac13d787a5e&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/shadow<div class="detail">release: d33707be02cf17be&hellip;</div></td><td class="hash">1510976c0dc92c74&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/anchor/actuator.key<div class="detail">release: e305bf4a93a5e9e3&hellip;</div></td><td class="hash">8f01fa69d9f6a94f&hellip;</td></tr>
-<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/build.date<div class="detail">release: 0466e86722e8635d&hellip;</div></td><td class="hash">d8330ac13d787a5e&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/build.date<div class="detail">release: bfa4b1c37f8dfacd&hellip;</div></td><td class="hash">ff2d7bc1ff3bed35&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/data/var/etc/shadow<div class="detail">release: 3f7ce792c877ae5c&hellip;</div></td><td class="hash">f350224d99595984&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/anchor/actuator.key<div class="detail">release: a3d7e903d2f2e713&hellip;</div></td><td class="hash">c6278466ab23f6ad&hellip;</td></tr>
+<tr class="changed"><td><span class="tag bad">CHANGED</span></td><td class="path">/system/etc/build.date<div class="detail">release: bfa4b1c37f8dfacd&hellip;</div></td><td class="hash">ff2d7bc1ff3bed35&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/home/root/.ssh/environment</td><td class="hash">3ed058e201f5befa&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/default/passwd</td><td class="hash">53d173db9be37bbf&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/data/var/etc/group</td><td class="hash">36acadd6d81f1d3e&hellip;</td></tr>
@@ -392,7 +392,7 @@ tr.changed td, tr.unknown td, tr.missing td { background:var(--bad-bg); }
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/sshd</td><td class="hash">95646845668e5f20&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/pam/su</td><td class="hash">1d30bf4e2f4a2f97&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/profile</td><td class="hash">d28b903bccf25c3a&hellip;</td></tr>
-<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/ssh/sshd_config</td><td class="hash">68be82d29631bff1&hellip;</td></tr>
+<tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/ssh/sshd_config</td><td class="hash">3bd94497ce0fbe80&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/startup/pinger.sh</td><td class="hash">859c01efb33169a9&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/startup/post_startup.sh</td><td class="hash">f7a562515e9f6f9b&hellip;</td></tr>
 <tr class="ok"><td><span class="tag ok">OK</span></td><td class="path">/system/etc/terminfo/q/qansi</td><td class="hash">26d55c84adbf623a&hellip;</td></tr>

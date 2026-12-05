@@ -73,7 +73,7 @@ are mounted, before any program on them starts. None of it needs a kernel change
 | **Resource managers** | [`devtpm-tis`](qnx/devtpm-tis/devtpm_tis.c) is a QNX resource manager (`resmgr_attach`, `iofunc_*`) serving `/dev/tpm0`: one user at a time, partial reads, `poll()`. Anchor's TCTI plugs into QNX's own TPM resource manager `tabrm` (`/dev/tpmrm0`), so QNX's `tpm2-tools` work unchanged. |
 | **Message passing** | Every TPM command from an application reaches `tabrm` as a QNX message over `/dev/tpmrm0`; the security policy decides, per message channel, which process types may connect (only the model loader). |
 | **Microkernel** | The TPM driver is an ordinary process: it runs as user 40, can map only the TPM's 20 KB register window, and can be killed and restarted while the evidence stays in the chip (tested). |
-| **Startup and boot customization** | `mkqnximage` snippets start `tabrm` from the boot image's start-up script and measure every file of the IFS into PCR 9 before the system partition exists ([anchor-boot.sh](image/anchor-boot.sh)); a post-mount snippet measures `/system`, `/etc` and root's SSH keys into PCR 8 before any of their programs run ([startup_postfs.custom](image/local/snippets/startup_postfs.custom)); the UEFI-booted image is measured by firmware into PCR 4. |
+| **Startup and boot customization** | `mkqnximage` snippets start `tabrm` from the boot image's start-up script and measure every file of the IFS into PCR 9 before the system partition exists ([anchor-boot.sh](image/anchor-boot.sh)); a post-mount snippet measures `/system`, `/etc` and root's SSH keys into PCR 8 before any of their programs run ([startup_postfs.custom](image/local/snippets/startup_postfs.custom)); the UEFI-booted image is measured by firmware into PCR 4; a `mkqnximage` post-generate hook ([anchor-postgen.sh](image/anchor-postgen.sh), registered by [options.anchor](image/local/snippets/options.anchor)) fixes the generated `sshd_config` so QNX's x86_64 `sshd` starts. |
 | **Real-time services** | TPM waits are interrupt driven: a thread attaches with QNX 8.0's `InterruptAttachThread()` and blocks in `InterruptWait()`; waits are bounded with `CLOCK_MONOTONIC`, and a lost interrupt costs one 10 ms slice, never a hang ([tis_irq.h](qnx/common/tis_irq.h)). |
 | **Security policies** | [anchor.secpol](image/secpol/anchor.secpol): types for `tabrm` (start-up and running), the standalone driver and the model loader; physical memory limited to the TPM window and interrupts to the TPM's; the whole system runs under `mkqnximage --secpol=secure`, and a root process in a confined type cannot reach the TPM, take another type, or signal `tabrm` (tested). |
 | **QNX tools** | `mkifs`/`dumpifs` (the host computes the allowlist from the exact boot image), `secpolgenerate` and `secpolcompile`, `pidin` (abilities, types and interrupts shown in every log), `procmgr_ability()` to drop and lock abilities. |
@@ -152,8 +152,8 @@ root, booted the same way and checked against the release build's predictions an
 ```
 PASS  quote signed by the device's attestation key
 PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 7efd0aabbdc7c60b..., pcr9 replays to 9a15bd330076b98e...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 37bed87fbfb90732...)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to d2868d5fb9de4a0b..., pcr9 replays to 02207f2cde3108e6...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 7c6d3ab5b83d8c06...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
 FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)

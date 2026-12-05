@@ -10,13 +10,13 @@ SECPOL: secure /tmp/anchor-image-uefi/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12186624 byte IFS
 allowlist: 110 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: ef936802401be5cf7800d7d7b16c85531ca7113faa182890786a3d548ba8a3b2
+predicted PCR 9 of the release image: 8d9486c4463b89a4ddc79007e201333d336d5f104a964552686609b628ee2672
 file-system allowlist: 277 entries (264 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: d6693a34380dead317b5541d68aa4cee28e1452db382125eb06e0a6f93b01268
+predicted PCR 8 of the release file systems: d514123ea68b91b7ae74689f451a567db15ac3e3b5874793ca413b49c82549a1
 EFI boot image: output/ifs.bin (12186624 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: e074b132aa184dbaab13f9b74989357831b39073d8ef04c50a5ef52cfdcdf375
-ESP: BOOTX64  EFI  12186624 2026-12-05  21:50 
-BOOT took 97 s
+predicted PCR 4 of the release image: 31b99f8a139bca119a9e073badd4a3f7fd35b90d4a0fac05f4a94caef23de110
+ESP: BOOTX64  EFI  12186624 2026-12-05  23:11 
+BOOT took 95 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -76,7 +76,7 @@ ANCHOR PASS root attack: the attacker runs programs as root (uid 0) in its confi
 ANCHOR PASS root attack: root cannot reach the TPM (cannot extend PCRs or fake an approved model)
 ANCHOR PASS root attack: root cannot take the model loader's type
 ANCHOR PASS root attack: root cannot start a program as tabrm's type
-ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2236419; the console can)
+ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2240515; the console can)
 ANCHOR PASS root attack: root cannot read tabrm's memory map (the console can)
 ANCHOR PASS root attack: tabrm is still running and serving the TPM
 ANCHOR PASS boot-image PCR 9 unchanged across the restart

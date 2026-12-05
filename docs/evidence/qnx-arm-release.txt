@@ -7,12 +7,12 @@ BUILD anchor-fetch OK (14288 bytes)
 BUILD libtcti-tis.so.1 OK (27944 bytes)
 TOOLCHAIN ntoaarch64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 11061204 byte IFS
+IMAGE built: 11061164 byte IFS
 allowlist: 81 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: c8de18a16ba6389d6b8202f0ad3963d26ea053d3a8c5755d7c2cae7eb4168a23
+predicted PCR 9 of the release image: 011e8fcf07ef76e1353921f8893f911c3bf291338631cb2b4dec89f8518ff4f2
 file-system allowlist: 276 entries (263 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: b884a3815be7680f7c7a3cf1ab22646fc917bd6c80a8fa3e0ce7758944acd950
-BOOT took 89 s
+predicted PCR 8 of the release file systems: d0e83a3860af0fc4cdccaac59f82aa9aada67929187989378e07d7deda74889a
+BOOT took 92 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 144 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9

@@ -9,13 +9,13 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093440 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 01204e14ddff0c92273452a033907677ab8ede62c71f829bb344b49ec3d6552c
+predicted PCR 9 of the release image: 8ec5697ed924eaef6b94bfd6f928a248c7ee0894e6da9442c7db340e76de7e95
 file-system allowlist: 273 entries (260 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 7e277fb1a9d703cff6301070446d2c61d78817efa4dcc318fef8021202b0a624
+predicted PCR 8 of the release file systems: 4d80897924b2c3c4695fbb11d84483e3fa3f83e11fa6d38b703c00ca0b9f2fab
 EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: faeaf26ea7434729ccddde146c365f9db6902d30d1e15c3e295b51be24727b66
-ESP: BOOTX64  EFI  12093440 2026-12-05  21:43 
-BOOT took 93 s
+predicted PCR 4 of the release image: 0fa8a26742fe46c75f49eaea70fb6c387ff960f624c96500692d0673947008dd
+ESP: BOOTX64  EFI  12093440 2026-12-05  23:04 
+BOOT took 89 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9

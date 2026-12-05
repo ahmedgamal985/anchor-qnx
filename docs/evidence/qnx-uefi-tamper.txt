@@ -12,13 +12,13 @@ HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093440 byte IFS
 allowlist: 105 files (1 kernel in ELF read-only mode)
 allowlist: the golden one from the release build
-predicted PCR 9 of the release image: 01204e14ddff0c92273452a033907677ab8ede62c71f829bb344b49ec3d6552c
+predicted PCR 9 of the release image: 8ec5697ed924eaef6b94bfd6f928a248c7ee0894e6da9442c7db340e76de7e95
 file-system allowlist: 274 entries (260 under /system, 14 on /data)
 file-system allowlist: the golden one from the release build
-predicted PCR 8 of the release file systems: 7e277fb1a9d703cff6301070446d2c61d78817efa4dcc318fef8021202b0a624
+predicted PCR 8 of the release file systems: 4d80897924b2c3c4695fbb11d84483e3fa3f83e11fa6d38b703c00ca0b9f2fab
 EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
-ESP: BOOTX64  EFI  12093440 2026-12-05  21:44 
-BOOT took 93 s
+ESP: BOOTX64  EFI  12093440 2026-12-05  23:06 
+BOOT took 89 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -95,9 +95,9 @@ HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named
 HOST PASS the SSH key planted for root on the data partition is named (PCR 8)
 HOST PASS the firmware's PCR 4 exposes the rebuilt image before any of it ran
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 1d0f41102fd85f39a1f521be4b74078a)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 7efd0aabbdc7c60b..., pcr9 replays to 9a15bd330076b98e...)
-  verifier: FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 37bed87fbfb90732...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 8e5c2e6be485eef7e0b2e897a4f92dd8)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to d2868d5fb9de4a0b..., pcr9 replays to 02207f2cde3108e6...)
+  verifier: FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 7c6d3ab5b83d8c06...)
   verifier: FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
   verifier: FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
   verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)

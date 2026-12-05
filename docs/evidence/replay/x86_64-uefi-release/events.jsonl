@@ -5,10 +5,10 @@
 {"seq":4,"pcr":9,"alg":"sha256","digest":"dcfedbe15274bda0e5c05f9c32745db0224925534aafd82cd38e473a2ec26c63","path":"/proc/boot/anchor-tabrm.cfg"}
 {"seq":5,"pcr":9,"alg":"sha256","digest":"58d50c91810334a236a0865f259d07d540305f8262a76befac301285a97d17b0","path":"/proc/boot/build/data.build"}
 {"seq":6,"pcr":9,"alg":"sha256","digest":"184914980448491c240ec69583906327afbaec9c04b9967dde283fc975600307","path":"/proc/boot/build/ifs.build"}
-{"seq":7,"pcr":9,"alg":"sha256","digest":"e8002c3bd2103d7ede12327f2170132526ef7dd0da6d328b0c6ce304f85b2f2c","path":"/proc/boot/build/options"}
-{"seq":8,"pcr":9,"alg":"sha256","digest":"e6f52f193c7aabbee2bd6b35a16ef3d53d4173276b79569bd0f0bbd5ae0e1135","path":"/proc/boot/build/options.inc"}
-{"seq":9,"pcr":9,"alg":"sha256","digest":"a724d41815ab3f9dc5f41dcf09d27181ece4591d92adc323d8a80c9024c786fb","path":"/proc/boot/build/system.build"}
-{"seq":10,"pcr":9,"alg":"sha256","digest":"46c9b0420ea94c5f64a7b3a15d6129348b667589376f65b638162ec817f5c6c4","path":"/proc/boot/build.date"}
+{"seq":7,"pcr":9,"alg":"sha256","digest":"4a14a3999acdb1fd78151a630b308b7e14a303183e51f91241e837016233cca1","path":"/proc/boot/build/options"}
+{"seq":8,"pcr":9,"alg":"sha256","digest":"fccf40f2f74c5fd10d605aefb8c0934e8293f2c1cead4c0339dfb1de96908a02","path":"/proc/boot/build/options.inc"}
+{"seq":9,"pcr":9,"alg":"sha256","digest":"e0826f5ff4600d235f4176ae57987e61d7edc558468bd27a1bf3461847eece1f","path":"/proc/boot/build/system.build"}
+{"seq":10,"pcr":9,"alg":"sha256","digest":"d2aaa64f962600fc51a8d3ca50d99414d9ae1d48862add264d43e008797442a1","path":"/proc/boot/build.date"}
 {"seq":11,"pcr":9,"alg":"sha256","digest":"6c156035bcefddf649cd008bbf0d3400098e11c5df032e1307bc7a47f506abaf","path":"/proc/boot/cam-disk.so"}
 {"seq":12,"pcr":9,"alg":"sha256","digest":"cbf19920bbbaac24cc623e9549cfb94de839c727b40734324bc3c46cbd393a28","path":"/proc/boot/cat"}
 {"seq":13,"pcr":9,"alg":"sha256","digest":"cbf19920bbbaac24cc623e9549cfb94de839c727b40734324bc3c46cbd393a28","path":"/proc/boot/chmod"}
@@ -86,7 +86,7 @@
 {"seq":85,"pcr":9,"alg":"sha256","mode":"elf-ro","digest":"c3daba4b2a49b0598d46bc74d2c7f3589e61ea12693e47177dfc43616eaabdde","path":"/proc/boot/procnto-smp-instr"}
 {"seq":86,"pcr":9,"alg":"sha256","digest":"0eb730236037ddf0d2f083deaadacf66220eecfa521c34ebd15c2a098f6ac5b8","path":"/proc/boot/qcrypto-openssl-3.so"}
 {"seq":87,"pcr":9,"alg":"sha256","digest":"68c9a1b56f17eb8c1ceb07b3e46141834cacd791e5664c1268db099a205c6b24","path":"/proc/boot/qcrypto.conf"}
-{"seq":88,"pcr":9,"alg":"sha256","digest":"b3285e420f918e49b65efcacedcb575b8c057b1f73dff531a0d58f8600329b70","path":"/proc/boot/qtd_public_key.pem"}
+{"seq":88,"pcr":9,"alg":"sha256","digest":"a19521cbb89c12d8d0fdc3cf9b9ae189f605be3409703436f10c7573e496e218","path":"/proc/boot/qtd_public_key.pem"}
 {"seq":89,"pcr":9,"alg":"sha256","digest":"cbf19920bbbaac24cc623e9549cfb94de839c727b40734324bc3c46cbd393a28","path":"/proc/boot/rm"}
 {"seq":90,"pcr":9,"alg":"sha256","digest":"e64756a24beb484ef046841883a8532c2ef8e607dc229ca9ce9dcccdc30cf2f7","path":"/proc/boot/rtc"}
 {"seq":91,"pcr":9,"alg":"sha256","digest":"2e3a8e3c45740399dc17e71ff39214f187bcd705e8f597848545926aa351471b","path":"/proc/boot/setconf"}
@@ -103,7 +103,7 @@
 {"seq":102,"pcr":9,"alg":"sha256","digest":"2d5fe5ab0e119bf1aa6c2df29eb87fd894634f04d4d19042930c97b880cf1d80","path":"/proc/boot/umount"}
 {"seq":103,"pcr":9,"alg":"sha256","digest":"81fe71778559e43e12ba8223aa8e39cd2264430599542306be26361f9fcf4f29","path":"/proc/boot/waitfor"}
 {"seq":104,"pcr":8,"alg":"sha256","mode":"fs","digest":"3ed058e201f5befa98a5d16932d50dc80698c903e59c4adc2d6a196c2490c919","path":"/data/home/root/.ssh/environment"}
-{"seq":105,"pcr":8,"alg":"sha256","mode":"fs","digest":"0466e86722e8635d8fa91a6505ab08db6832cfab05ea49ad8fa67d767b0b43d3","path":"/data/var/etc/build.date"}
+{"seq":105,"pcr":8,"alg":"sha256","mode":"fs","digest":"bfa4b1c37f8dfacdaaa10fe218c877d80cc8218ccefbd49199c654f55ed733a1","path":"/data/var/etc/build.date"}
 {"seq":106,"pcr":8,"alg":"sha256","mode":"fs","digest":"53d173db9be37bbfadebed0bf510c4c263adfe1aa9a39d1e13e20c4ba3a4aa1e","path":"/data/var/etc/default/passwd"}
 {"seq":107,"pcr":8,"alg":"sha256","mode":"fs","digest":"36acadd6d81f1d3e5c660bee60f2d0c6e8deb905fd7cc940e31ce2002c402120","path":"/data/var/etc/group"}
 {"seq":108,"pcr":8,"alg":"sha256","mode":"fs","digest":"cc672d357ecf9eebf102a2cd9db7bb6679d00ccdd7912f4b85b3f103419a2136","path":"/data/var/etc/hosts"}
@@ -113,7 +113,7 @@
 {"seq":112,"pcr":8,"alg":"sha256","mode":"fs","digest":"1dfabdd0c3f5393589f781fb9442f6aea38e036caa84dd17bc10fdd7153ce55d","path":"/data/var/etc/resolv.conf"}
 {"seq":113,"pcr":8,"alg":"sha256","mode":"fs","digest":"c73dbeba9a713fa9b831a42da2c1d67693bde2854e7b684b307e90797a295791","path":"/data/var/etc/services"}
 {"seq":114,"pcr":8,"alg":"sha256","mode":"fs","digest":"7d52c7ce7e94edf8f9f54a49058886cf2cb391c51c1b81f787ddb51febfa0c5f","path":"/data/var/etc/settings/network"}
-{"seq":115,"pcr":8,"alg":"sha256","mode":"fs","digest":"d33707be02cf17be490045b04c9284a0213eeefd702c551418009195fb887448","path":"/data/var/etc/shadow"}
+{"seq":115,"pcr":8,"alg":"sha256","mode":"fs","digest":"3f7ce792c877ae5cc9369c979d59c578953106efd50cd7753cb55b0e032a4146","path":"/data/var/etc/shadow"}
 {"seq":116,"pcr":8,"alg":"sha256","mode":"fs","digest":"90f8066f3e33891b08804b405455d7f8076babdcbe7a489d179789cb00b3a783","path":"/data/var/etc/system/config/pci/pcidatabase.com-tab_delimited.txt"}
 {"seq":117,"pcr":8,"alg":"sha256","mode":"fs","digest":"81c29a97ea1a68911f976c7bed8dbd30dc9cd3832902eb8f209c41e33d69e78c","path":"/system/bin/anchor-actuator"}
 {"seq":118,"pcr":8,"alg":"sha256","mode":"fs","digest":"41040d17ee5f1cc058c3ca6c045f6d91c4993c2d22e9835b8558e060105c34dd","path":"/system/bin/anchor-fetch"}
@@ -313,13 +313,13 @@
 {"seq":312,"pcr":8,"alg":"sha256","mode":"fs","digest":"d1a359db282d73b5773131c412f1d0702b240ebb87626330ac38eccd69e8a961","path":"/system/bin/xxd"}
 {"seq":313,"pcr":8,"alg":"sha256","mode":"fs","digest":"d1a359db282d73b5773131c412f1d0702b240ebb87626330ac38eccd69e8a961","path":"/system/bin/yes"}
 {"seq":314,"pcr":8,"alg":"sha256","mode":"fs","digest":"d1a359db282d73b5773131c412f1d0702b240ebb87626330ac38eccd69e8a961","path":"/system/bin/zcat"}
-{"seq":315,"pcr":8,"alg":"sha256","mode":"fs","digest":"e305bf4a93a5e9e3658a4a0271632f8f290d1ff7e68ab8559e5c42f0b09a9012","path":"/system/etc/anchor/actuator.key"}
+{"seq":315,"pcr":8,"alg":"sha256","mode":"fs","digest":"a3d7e903d2f2e713b4d42368b17df4dcf9b6d130f49c467af804f6748282959a","path":"/system/etc/anchor/actuator.key"}
 {"seq":316,"pcr":8,"alg":"sha256","mode":"fs","digest":"97a8ef4ec5e26d20b7856800d8466057cc7441e3cc40b97107b1d90186610c22","path":"/system/etc/anchor/approved-pcr11.bin"}
 {"seq":317,"pcr":8,"alg":"sha256","mode":"fs","digest":"2ecb84a84a407365db41f5f9e138b4cf041bd565589790d5527ca1c64bd0b7d1","path":"/system/etc/anchor/models/brake-approved.anm"}
 {"seq":318,"pcr":8,"alg":"sha256","mode":"fs","digest":"70324d9153cd344b927bae15eb1a423f266a436836a9734151b3bb5484d67ad4","path":"/system/etc/anchor/models/brake-backdoor.anm"}
 {"seq":319,"pcr":8,"alg":"sha256","mode":"fs","digest":"412fb1fabff2b8499a096c3e130ad02c0d2ce2f4a42db330b48b5590c8dc5875","path":"/system/etc/anchor/models/scenarios.txt"}
 {"seq":320,"pcr":8,"alg":"sha256","mode":"fs","digest":"e581d7e17409af2383ccc5272abefa8ace1f5827f091c93998c41c61ae2dc519","path":"/system/etc/anchor/platform"}
-{"seq":321,"pcr":8,"alg":"sha256","mode":"fs","digest":"0466e86722e8635d8fa91a6505ab08db6832cfab05ea49ad8fa67d767b0b43d3","path":"/system/etc/build.date"}
+{"seq":321,"pcr":8,"alg":"sha256","mode":"fs","digest":"bfa4b1c37f8dfacdaaa10fe218c877d80cc8218ccefbd49199c654f55ed733a1","path":"/system/etc/build.date"}
 {"seq":322,"pcr":8,"alg":"sha256","mode":"fs","digest":"4fa333766027a7ab8d7d505fe84ef138d0f51b3c40cdf8d33affa6b5c8e4b80b","path":"/system/etc/dhcpcd/dhcpcd-hooks/20-resolv.conf"}
 {"seq":323,"pcr":8,"alg":"sha256","mode":"fs","digest":"8d467b7412d268db211a56a016581e94e51651de2a32f22693a875d05a496506","path":"/system/etc/dhcpcd/dhcpcd-run-hooks"}
 {"seq":324,"pcr":8,"alg":"sha256","mode":"fs","digest":"211652dc69c1189913bcc1e917775393faa3765499b007332754688d10e2e222","path":"/system/etc/dhcpcd/dhcpcd.conf"}
@@ -329,7 +329,7 @@
 {"seq":328,"pcr":8,"alg":"sha256","mode":"fs","digest":"95646845668e5f20028f1804e99a427e49c83455036b2db2d479aae613013f1a","path":"/system/etc/pam/sshd"}
 {"seq":329,"pcr":8,"alg":"sha256","mode":"fs","digest":"1d30bf4e2f4a2f97486aae9d685a0c2bb654fd01bd381097fa12423783e54b7f","path":"/system/etc/pam/su"}
 {"seq":330,"pcr":8,"alg":"sha256","mode":"fs","digest":"d28b903bccf25c3ad750fe8d41e2e2dda2d08c0d0ce81062cb10a548b93463eb","path":"/system/etc/profile"}
-{"seq":331,"pcr":8,"alg":"sha256","mode":"fs","digest":"68be82d29631bff195a3c27c41474c3494bfee96e5e56837675f2c5236eaf12a","path":"/system/etc/ssh/sshd_config"}
+{"seq":331,"pcr":8,"alg":"sha256","mode":"fs","digest":"3bd94497ce0fbe805000fe020bd0f723879cf1594848e0047f3173e9a289bd44","path":"/system/etc/ssh/sshd_config"}
 {"seq":332,"pcr":8,"alg":"sha256","mode":"fs","digest":"859c01efb33169a9413778af2c24fa0fdd00de107222ed5b90837c2c346f44a4","path":"/system/etc/startup/pinger.sh"}
 {"seq":333,"pcr":8,"alg":"sha256","mode":"fs","digest":"f7a562515e9f6f9bef8c8446f4d8b2aa10261c2341e47857fe7c6d50e4e2d4d5","path":"/system/etc/startup/post_startup.sh"}
 {"seq":334,"pcr":8,"alg":"sha256","mode":"fs","digest":"26d55c84adbf623aba48f5d7c42a3ac6243e5f1ac87deb65edf6397fef95dcc5","path":"/system/etc/terminfo/q/qansi"}

@@ -7,13 +7,13 @@ BUILD anchor-fetch OK (14288 bytes)
 BUILD libtcti-tis.so.1 OK (27944 bytes)
 TOOLCHAIN ntoaarch64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 11061204 byte IFS
+IMAGE built: 11061164 byte IFS
 allowlist: 81 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 2e323ea82ebd0346e36c116b44ae8d2e3d9c0cc3800ca47c5174e40bd319b81f
+predicted PCR 9 of the release image: e3db800c47d49f4602353b7526d4530e7333dfb946c4a55cd70e7f175b2f1fd1
 file-system allowlist: 276 entries (263 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: fb3fe559ec9b7379c6450497f0e494c266cddeea276e30560021516cd19633ee
+predicted PCR 8 of the release file systems: 3f676348c4183f6b95a2f321f44c6cb819b678943b43e7f6abe26369ed05cc7c
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-BOOT took 87 s
+BOOT took 90 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 144 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -88,8 +88,8 @@ HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the sam
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 93eb6aac333d922cd1877c69bdbc4b48)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to fb3fe559ec9b7379..., pcr9 replays to 2e323ea82ebd0346...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 4802b2d74906654c9759ab6aa16488f3)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 3f676348c4183f6b..., pcr9 replays to e3db800c47d49f46...)
   verifier: PASS  measured files are exactly the release image's files  (81 files measured, 81 expected)
   verifier: PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (276 files measured, 276 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)

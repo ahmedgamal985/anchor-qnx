@@ -9,14 +9,14 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 TAMPER: boot image rebuilt with /proc/boot/rogue-service added
 TAMPER: an attacker's SSH key for root added to /data/home/root/.ssh/authorized_keys
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 12093380 byte IFS
+IMAGE built: 12093340 byte IFS
 allowlist: 105 files (1 kernel in ELF read-only mode)
 allowlist: the golden one from the release build
-predicted PCR 9 of the release image: 4b571dd2789d51d71978399eca2ab2f991b33f3d9b0fdf929e1059d5a2015a5f
+predicted PCR 9 of the release image: 7ef04c701486bb9e9ae199d63c64d4f21a518d578b6fbf0df4f1aaa270e860c9
 file-system allowlist: 274 entries (260 under /system, 14 on /data)
 file-system allowlist: the golden one from the release build
-predicted PCR 8 of the release file systems: 59a3bf3d0b09e8792dce3b411f998a0eba04933f16d287469463398989e5efa8
-BOOT took 85 s
+predicted PCR 8 of the release file systems: 01930c2c31958ebde042bc55a2497a6e2d1cd87c9214d9ba760d412af18a8776
+BOOT took 83 s
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -92,8 +92,8 @@ HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 val
 HOST PASS tampered QNX boot image is NOT TRUSTED and the implant is named
 HOST PASS the SSH key planted for root on the data partition is named (PCR 8)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce ca593f06981ad51ad6d92f1e8942d8e7)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 189c93d583a05d7d..., pcr9 replays to dc928d28ccc7c0b8...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce cf1212bacf8097fc7ddcfa9b7fa07d80)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to b3c658012907b22a..., pcr9 replays to 9462daf557528d60...)
   verifier: FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
   verifier: FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
   verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
