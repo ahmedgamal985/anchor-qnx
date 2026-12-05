@@ -89,10 +89,11 @@ def replay(dev: pathlib.Path, work: pathlib.Path) -> dict:
     host.append((meta.get("credential_activation") == "PASS",
                  "the device's TPM decrypted our challenge: its AK and EK are in the same TPM (recorded live)"))
     fw = (dev / "pcr4.bin").exists()
+    pcr = int(meta.get("pcr", 9))      # PCR of the boot image (9 on QNX)
     args = argparse.Namespace(
         ak=str(ak_pem), msg=str(dev / "quote.msg"), sig=str(dev / "quote.sig"),
         nonce=(dev / "nonce.hex").read_text().strip(), log=str(dev / "events.bin"),
-        allow=str(dev / "allow.json"), pcr=9,
+        allow=str(dev / "allow.json"), pcr=pcr,
         fw_pcr4=str(dev / "pcr4.bin") if fw else None,
         fw_ref=str(dev / "release-pcr4.bin") if fw else None,
         release=meta.get("release"), nv_msg=str(dev / "nv.msg"), nv_sig=str(dev / "nv.sig"),
@@ -114,7 +115,7 @@ def replay(dev: pathlib.Path, work: pathlib.Path) -> dict:
     vj.write_text(json.dumps(rep), encoding="utf-8")
     page = "report-%s.html" % dev.name
     cmd = [sys.executable, str(ROOT / "host" / "anchor_report.py"), "--verify", str(vj), "--log", str(dev / "events.bin"),
-           "--allow", str(dev / "allow.json"), "--summary", str(summ), "--out", str(work / page),
+           "--allow", str(dev / "allow.json"), "--pcr", str(pcr), "--summary", str(summ), "--out", str(work / page),
            "--title", "QNX OS 8.0, QEMU %s %s boot, %s (replayed; captured %s)"
            % (meta["arch"], meta["boot"], meta["scenario"], meta["captured"])]
     if args.fs_allow:
@@ -127,7 +128,7 @@ def replay(dev: pathlib.Path, work: pathlib.Path) -> dict:
     why += [t for ok, t in host if not ok]
     return {"name": dev.name, "meta": meta, "trusted": trusted, "why": why, "page": page,
             "expected": EXPECTED.get(meta["scenario"], True), "nfiles": sum(
-                1 for e in anchor_verify.load_events(str(dev / "events.bin"))[0] if e.get("pcr") in (8, 9))}
+                1 for e in anchor_verify.load_events(str(dev / "events.bin"))[0] if e.get("pcr") in (8, pcr))}
 
 
 def fleet_page(results, out: pathlib.Path):
@@ -139,7 +140,7 @@ def fleet_page(results, out: pathlib.Path):
         rows.append('<tr><td><b>%s</b><div class="why">%s, %s boot &middot; release %s</div></td>'
                     '<td><span class="tag %s">%s</span></td><td class="why">%s</td><td>%d</td>'
                     '<td><a href="%s">report</a></td></tr>'
-                    % (html.escape(m["scenario"]), html.escape(m["arch"]), html.escape(m["boot"]), m["release"],
+                    % (html.escape(m["scenario"]), html.escape(m["arch"]), html.escape(m["boot"]), m.get("release") or "n/a",
                        "ok" if r["trusted"] else "bad", "TRUSTED" if r["trusted"] else "NOT TRUSTED",
                        html.escape(why or "runs exactly the release boot image and file systems"),
                        r["nfiles"], html.escape(r["page"])))

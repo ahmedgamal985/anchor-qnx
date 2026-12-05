@@ -111,4 +111,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: attestation-reports
-          path: build/e2e/report-*.html
+          path: |
+            build/e2e/report-*.html
+            build/e2e/replay-site/

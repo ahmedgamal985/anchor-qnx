@@ -29,6 +29,8 @@
 #  14. measures file systems after mount into PCR 8 (owners, permissions,
 #      links as links), predicts PCR 8 on the host, and names a setuid bit
 #      added to a program and an SSH key planted for root.
+#  15. saves what a device sent as an evidence bundle and re-verifies it later
+#      with no TPM (tools/anchor-replay.py): release TRUSTED, planted key not.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -229,6 +231,7 @@ out=$(python3 "$ROOT/host/anchor_verify.py" --ak "$W/other.pem" --msg "$W/quote.
 echo "$out" | grep -q "FAIL  quote signed" && ok "foreign key is rejected" || { bad "foreign key"; echo "$out"; }
 
 # 2. Tampered model: swap model.bin, reboot, measure, quote.
+cp "$W/image/model.bin" "$W/release-model.bin"
 head -c 300000 /dev/urandom > "$W/image/model.bin"
 start_tpm; boot_device || { echo "device boot failed"; exit 2; }
 N3=$(head -c 16 /dev/urandom | xxd -p); quote "$N3"
@@ -417,6 +420,7 @@ r=$(activate "$W/wrong-ek.pub")
 #     measured as links, owners and permission bits with the contents, pipes
 #     are never opened. The host (anchor_fsimage.py) computes the same values,
 #     and the verifier names a setuid bit added to a file and a planted key.
+cp "$W/release-model.bin" "$W/image/model.bin"     # back to the release boot image
 F="$W/fs"
 mkdir -p "$F/system/bin" "$F/system/etc" "$F/data/var/etc" "$F/data/home/root/.ssh"
 printf '#!/bin/sh\n' > "$F/system/bin/sh"; chmod 755 "$F/system/bin/sh"
@@ -428,6 +432,53 @@ printf 'TERM=qansi\n' > "$F/data/home/root/.ssh/environment"; chmod 600 "$F/data
 mkfifo "$F/data/var/etc/initctl"
 FSDIRS=("$F/data/home/root/.ssh" "$F/data/var/etc" "$F/system")
 python3 "$ROOT/host/anchor_fsimage.py" --dir "${FSDIRS[@]}" "$W/allow-fs.json" > /dev/null
+# 15. Offline replay (tools/anchor-replay.py): what a device sent the verifier
+#     is saved as an evidence bundle, and re-verified later with no TPM at all:
+#     EK certificate to the maker's CA, AK, quote, nonce, log, boot image and
+#     file systems file by file. Runs here, on the TPM with the maker's EK
+#     certificate (the next tests start fresh TPMs).
+replay_bundle() {   # $1 = scenario: a fresh boot of this TPM, measured, quoted, saved
+    local d="$W/replay/host-$1" n
+    pkill -f "swtpm socket.*--server type=tcp,port=$PORT" 2>/dev/null; sleep 0.3
+    swtpm socket --tpm2 --tpmstate dir="$W/tpm" --flags not-need-init,startup-clear \
+        --server type=tcp,port=$PORT --ctrl type=tcp,port=$((PORT+1)) --daemon
+    sleep 0.5
+    rm -rf "$d" && mkdir -p "$d/ca"
+    "$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 10 -l "$d/x.jsonl" -b "$d/events.bin" \
+        "$W/image/procnto" "$W/image/ecall" "$W/image/infotainment" "$W/image/model.bin" || return 1
+    timeout 20 "$W/anchor-measure" -q -S -r -t 127.0.0.1:$PORT -p 8 -l "$d/x.jsonl" -b "$d/events.bin" \
+        "${FSDIRS[@]}" > /dev/null 2>&1 || return 1
+    rm -f "$d/x.jsonl"
+    quiet tpm2_createek -c "$W/ek.ctx" -G rsa -u "$W/ek.pub"; flush
+    quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak.pub" -n "$W/ak.name"; flush
+    n=$(head -c 16 /dev/urandom | xxd -p)
+    quiet tpm2_quote -c "$W/ak.ctx" -l sha256:8,10 -q "$n" -m "$d/quote.msg" -s "$d/quote.sig" -g sha256 || return 1
+    flush
+    local act; act=$(activate "$W/ek.pub")
+    cp "$W/ek.pub" "$W/ak.pub" "$W/ekcert.der" "$W/allow.json" "$W/allow-fs.json" "$d/"
+    cp "${CA_CERTS[@]}" "$d/ca/"
+    echo "$n" > "$d/nonce.hex"
+    printf '{"arch": "x86_64", "boot": "host (swtpm)", "scenario": "%s", "release": null, "pcr": 10,\n "captured": "%s", "credential_activation": "%s"}\n' \
+        "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$([ "$act" = MATCH ] && echo PASS || echo FAIL)" > "$d/meta.json"
+}
+if replay_bundle release; then
+    echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7attacker attacker@outside" > "$F/data/home/root/.ssh/authorized_keys"
+    replay_bundle tamper; rc_t=$?
+    rm -f "$F/data/home/root/.ssh/authorized_keys"
+    if [ $rc_t -eq 0 ]; then
+        out=$(python3 "$ROOT/tools/anchor-replay.py" "$W/replay" --out "$W/replay-site/fleet.html")
+        [ $? -eq 0 ] && echo "$out" | grep -q "host-release  *TRUSTED  *as expected" \
+            && echo "$out" | grep -q "host-tamper  *NOT TRUSTED  *as expected.*UNKNOWN .*authorized_keys" \
+            && grep -q "Anchor fleet status" "$W/replay-site/fleet.html" \
+            && [ -f "$W/replay-site/report-host-release.html" ] \
+            && ok "offline replay re-verifies saved evidence with no TPM: release TRUSTED, planted key NOT TRUSTED" \
+            || { bad "offline replay"; echo "$out"; }
+    else
+        bad "replay bundle (tamper) failed to record"
+    fi
+else
+    bad "replay bundle (release) failed to record"
+fi
 fs_boot() {     # boot image into PCR 10, file systems into PCR 8, quote over both
     start_tpm; boot_device || return 1
     timeout 20 "$W/anchor-measure" -q -S -r -t 127.0.0.1:$PORT -p 8 -l "$W/events.jsonl" -b "$W/events.bin" \
