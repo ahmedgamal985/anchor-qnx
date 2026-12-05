@@ -39,10 +39,12 @@ check "tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI" "test -e /dev/tpmrm0"
 . /system/etc/anchor/platform 2>/dev/null
 RPID=$(pidin -F '%a %N' 2>/dev/null | awk '$2 ~ /tabrm$/ {print $1; exit}')
 [ -n "$RPID" ] && pidin -p "$RPID" irqs 2>/dev/null | sed 's/^/ANCHOR-INFO irq /'
-if [ -n "$TPM_IRQ" ] && [ -n "$RPID" ] && pidin -p "$RPID" irqs 2>/dev/null | awk -v n="$TPM_IRQ" '$0 ~ ("(^|[^0-9x])" n "([^0-9]|$)") {f=1} END {exit !f}'; then
+# pidin irqs prints the interrupt vector in hex (IRQ 5 is 0x5, 144 is 0x90),
+# on its own row under the process and thread rows.
+holds_irq() { pidin -p "$1" irqs 2>/dev/null | awk -v v="$(printf '0x%x' "$TPM_IRQ")" '{for (i = 1; i <= NF; i++) if (tolower($i) == v) f = 1} END {exit !f}'; }
+if [ -n "$TPM_IRQ" ] && [ -n "$RPID" ] && holds_irq "$RPID"; then
     echo "ANCHOR-INFO tabrm holds TPM interrupt $TPM_IRQ"; IRQ_OK=1
 fi
-holds_irq() { pidin -p "$1" irqs 2>/dev/null | awk -v n="$TPM_IRQ" '$0 ~ ("(^|[^0-9x])" n "([^0-9]|$)") {f=1} END {exit !f}'; }
 check "boot image was measured at early boot (event log present)" "test -s /dev/shmem/anchor-events.jsonl"
 check "boot measurements also written as a TCG binary event log" "test -s /dev/shmem/anchor-events.bin"
 check "QNX tpm2_getrandom works through tabrm" "tpm2_getrandom --hex 16"
