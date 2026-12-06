@@ -71,7 +71,20 @@ python3 -c "import cryptography" 2>/dev/null || python3 -m pip install -q --user
 # shellcheck disable=SC1091
 source "$SDP/qnxsdp-env.sh" > /dev/null
 A="$IMG/anchor"
-if [ "${REUSE_IMAGE:-0}" = 1 ] && [ -f "$IMG/output/ifs.bin" ]; then
+# The release this image is (measured with the image, in /proc/boot). ROLLBACK=1
+# boots a genuine older release (1) on a device that has already run release 2.
+RELEASE=2; [ "${ROLLBACK:-0}" = 1 ] && RELEASE=1
+# Attack scenarios. TAMPER=1: the boot image is rebuilt with an implant and an
+# SSH key for root is planted on the data partition. FSATTACK=1: the boot image
+# stays the release's, byte for byte; only the disk is changed (the key is
+# planted on the data partition), as by someone with the disk on a bench.
+ATTACK=0; { [ "${TAMPER:-0}" = 1 ] || [ "${FSATTACK:-0}" = 1 ]; } && ATTACK=1
+if [ "${FSATTACK:-0}" = 1 ]; then
+    [ "${TAMPER:-0}${ROLLBACK:-0}${SECPOL:-}" = 00 ] || { echo "FSATTACK=1 runs alone (no TAMPER, ROLLBACK or SECPOL)"; exit 2; }
+    [ "$(cat "$IMG/anchor-build" 2>/dev/null)" = release ] \
+        || { say "STOP: FSATTACK=1 changes the disk of the release image: run a normal build first"; exit 1; }
+fi
+if { [ "${REUSE_IMAGE:-0}" = 1 ] || [ "${FSATTACK:-0}" = 1 ]; } && [ -f "$IMG/output/ifs.bin" ]; then
     # Boot the very same image again (e.g. to check which measurements are stable).
     say "IMAGE reused: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
 else
@@ -92,9 +105,6 @@ if [ "${IRQ:-1}" != 0 ]; then IRQ_CFG=",irq=$TPM_IRQ"; IRQ_ABILITY=" -A root,int
 sed -e "s/base=0xFED40000/base=$TPM_BASE/" -e "s/startup=1/startup=1$IRQ_CFG/" \
     "$ROOT/image/anchor-tabrm.cfg" > "$A/anchor-tabrm.cfg"
 # Where this platform's TPM registers are, for the on-target self-test.
-# The release this image is (measured with the image, in /proc/boot). ROLLBACK=1
-# boots a genuine older release (1) on a device that has already run release 2.
-RELEASE=2; [ "${ROLLBACK:-0}" = 1 ] && RELEASE=1
 echo "$RELEASE" > "$A/anchor-release"
 cat > "$A/platform" <<EOF
 TPM_BASE=$TPM_BASE
@@ -180,6 +190,26 @@ if [ "$BOOT" = uefi ]; then
         || { say "STOP: mkifs failed for the UEFI image"; tail -20 "$OUT/mkqnximage.log" | tee -a "$SUM"; exit 1; }
 fi
 say "IMAGE built: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
+# What this image is, for a later FSATTACK=1 run on the same image.
+{ [ "${TAMPER:-0}${ROLLBACK:-0}${SECPOL:-}" = 00 ] && echo release || echo other; } > "$IMG/anchor-build"
+fi
+if [ "${FSATTACK:-0}" = 1 ]; then
+    # The attacker writes one file to the data partition and the disk image back
+    # together, with QNX's own tools: mkqnx6fsimg (the partition) and
+    # mkqnximage's copyimage (the disk). The boot image is not touched.
+    cp "$IMG/output/build/data.build" "$IMG/output/build/data-attacker.build"
+    printf '%s\n' '[uid=0 gid=0 perms=600] home/root/.ssh/authorized_keys = {' \
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAttackerKeyAttackerKeyAttackerKeyAttack attacker@outside' \
+        '}' >> "$IMG/output/build/data-attacker.build"
+    IFS_SUM=$(sha256sum < "$IMG/output/ifs.bin")
+    TD="$SDP/host/common/mkqnximage"
+    ( cd "$IMG" && mkqnx6fsimg output/build/data-attacker.build output/data.part \
+        && TOOL_DIR="$TD" PATH="$TD:$PATH" copyimage bsd ) > "$OUT/fsattack.log" 2>&1 \
+        || { say "STOP: could not rewrite the data partition"; tail -20 "$OUT/fsattack.log" | tee -a "$SUM"; exit 1; }
+    echo other > "$IMG/anchor-build"
+    [ "$(sha256sum < "$IMG/output/ifs.bin")" = "$IFS_SUM" ] \
+        || { say "STOP: the boot image changed"; exit 1; }
+    say "FSATTACK: boot image unchanged (the release's); an attacker's SSH key for root written to /data/home/root/.ssh/authorized_keys on the disk"
 fi
 
 # Allowlist = the exact files inside the IFS that QEMU will boot.
@@ -189,7 +219,7 @@ dumpifs "$IMG/output/ifs.bin" > "$OUT/ifs-listing.txt" 2>&1
 ( cd "$OUT/ifs" && find . -type f | sort ) > "$OUT/ifs-files.txt"
 python3 "$ROOT/host/anchor_allowlist.py" "$OUT/ifs" "$OUT/allow.json" | tee -a "$SUM"
 GOLDEN=/tmp/anchor-golden-allow$SUF.json
-if [ "${TAMPER:-0}" = 1 ]; then
+if [ "$ATTACK" = 1 ]; then
     # The verifier knows only the release build's measurements, not the attacker's.
     [ -f "$GOLDEN" ] || { say "STOP: run a normal build first (no golden allowlist yet)"; exit 1; }
     cp "$GOLDEN" "$OUT/allow.json"
@@ -208,7 +238,7 @@ python3 "$ROOT/host/anchor_fsimage.py" "$OUT/disk.raw" "$OUT/allow-fs.json" | te
 python3 "$ROOT/host/anchor_fsimage.py" "$OUT/disk.raw" --list > "$OUT/fs-listing.txt" 2>&1
 rm -f "$OUT/disk.raw"
 GOLDEN_FS=/tmp/anchor-golden-allow-fs$SUF.json
-if [ "${TAMPER:-0}" = 1 ]; then
+if [ "$ATTACK" = 1 ]; then
     cp "$GOLDEN_FS" "$OUT/allow-fs.json" && say "file-system allowlist: the golden one from the release build"
 else
     cp "$OUT/allow-fs.json" "$GOLDEN_FS"
@@ -237,7 +267,7 @@ import struct, sys
 d = open(sys.argv[1], "rb").read(4096); pe = struct.unpack_from("<I", d, 0x3C)[0]
 print(hex(struct.unpack_from("<Q", d, pe + 24 + 24)[0]))' "$EFI"))"
     GOLDEN_PCR4=/tmp/anchor-golden-pcr4$SUF.bin
-    if [ "${TAMPER:-0}" = 1 ]; then
+    if [ "$ATTACK" = 1 ]; then
         cp "$GOLDEN_PCR4" "$OUT/release-pcr4.bin"      # the release image's, not the attacker's
         python3 "$ROOT/host/anchor_firmware.py" "$EFI" "$OUT/attacker-pcr4.bin" > /dev/null
     else
@@ -436,6 +466,28 @@ if [ "${TAMPER:-0}" = 1 ]; then
             || say "HOST FAIL PCR 4 did not expose the rebuilt image"
     fi
     grep -E "^(PASS|FAIL|CHANGED|UNKNOWN|TRUSTED|NOT TRUSTED)" "$OUT/verify-tampered.txt" | sed 's/^/  verifier: /' | tee -a "$SUM"
+elif [ "${FSATTACK:-0}" = 1 ]; then
+    # Same boot image as the release, one file more on the disk: PCR 9 (and with
+    # UEFI, PCR 4) still match the release; PCR 8 does not.
+    VF="$OUT/verify-disk.txt"
+    $V --nonce "$NONCE" --log "$D/events.bin" > "$VF" 2>&1
+    vrc=$?
+    if [ $vrc -eq 1 ] && grep -q "UNKNOWN  /data/home/root/.ssh/authorized_keys" "$VF" \
+       && grep -q "FAIL  file systems after mount" "$VF" \
+       && grep -q "PASS  measured files are exactly the release image's files" "$VF"; then
+        say "HOST PASS an SSH key planted on the disk alone (boot image untouched) is NOT TRUSTED and named (PCR 8)"
+    else
+        say "HOST FAIL the key planted on the disk was not caught (rc $vrc)"
+    fi
+    [ "$(grep -cE '^(CHANGED|UNKNOWN|MISSING)  ' "$VF")" = 1 ] \
+        && say "HOST PASS the planted key is the only difference the verifier reports" \
+        || say "HOST FAIL the verifier reports other differences too"
+    if [ "$BOOT" = uefi ]; then
+        grep -q "PASS  firmware measured the release boot image" "$VF" \
+            && say "HOST PASS PCR 4 and PCR 9 still match the release: only PCR 8 gives the attack away" \
+            || say "HOST FAIL PCR 4 should match the release on a disk-only attack"
+    fi
+    grep -E "^(PASS|FAIL|CHANGED|UNKNOWN|MISSING|TRUSTED|NOT TRUSTED)" "$VF" | sed 's/^/  verifier: /' | tee -a "$SUM"
 elif [ "${ROLLBACK:-0}" = 1 ]; then
     # A genuine older release: every file matches its allowlist, but the TPM's
     # counter shows the device already ran release 2.
@@ -477,6 +529,10 @@ DK=$(grep -o "ANCHOR-DATAKEY [A-Z]*" "$OUT/console.txt" | head -1 | cut -d' ' -f
 if [ "${TAMPER:-0}" = 1 ]; then
     [ "$DK" = LOCKED ] && say "HOST PASS the vehicle data key stays locked on the tampered image" \
         || say "HOST FAIL data key on the tampered image: ${DK:-no result}"
+elif [ "${FSATTACK:-0}" = 1 ]; then
+    # The key is sealed to PCR 8 too: the release's boot image alone is not enough.
+    [ "$DK" = LOCKED ] && say "HOST PASS the vehicle data key stays locked: the planted key changed PCR 8" \
+        || say "HOST FAIL data key after the disk-only attack: ${DK:-no result}"
 else
     if [ "$BOOT" = uefi ]; then
         cmp -s "$D/pcr4.bin" "$OUT/release-pcr4.bin" \
@@ -498,13 +554,13 @@ fi
 $V --nonce "$NONCE" --log "$D/events.bin" --json > "$OUT/verify.json" 2> /dev/null
 python3 "$ROOT/host/anchor_report.py" --verify "$OUT/verify.json" --log "$D/events.bin" \
     --allow "$OUT/allow.json" --fs-allow "$OUT/allow-fs.json" --summary "$SUM" --out "$OUT/report.html" \
-    --title "QNX OS 8.0 on QEMU $ARCH$([ "${TAMPER:-0}" = 1 ] && echo ', attacker-built boot image and planted SSH key')" > /dev/null \
+    --title "QNX OS 8.0 on QEMU $ARCH$([ "${TAMPER:-0}" = 1 ] && echo ', attacker-built boot image and planted SSH key')$([ "${FSATTACK:-0}" = 1 ] && echo ', release boot image, SSH key planted on the disk')" > /dev/null \
     || say "HOST FAIL attestation report"
 
 # Evidence bundle for the offline replay (tools/anchor-replay.py): exactly what
 # the device sent the verifier, plus what the release pipeline computed, so
 # anyone can re-check this run's verdict later without QNX or a TPM.
-SCEN=release; [ "${TAMPER:-0}" = 1 ] && SCEN=tamper; [ "${ROLLBACK:-0}" = 1 ] && SCEN=rollback
+SCEN=release; [ "${TAMPER:-0}" = 1 ] && SCEN=tamper; [ "${FSATTACK:-0}" = 1 ] && SCEN=disk; [ "${ROLLBACK:-0}" = 1 ] && SCEN=rollback
 [ "${SECPOL:-}" = secure ] && SCEN="$SCEN-secure"
 RP="$RES/replay/$ARCH-$BOOT-$SCEN"
 rm -rf "$RP" && mkdir -p "$RP/ca"

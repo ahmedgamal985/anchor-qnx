@@ -55,9 +55,9 @@ border-bottom:1px solid #eef0f4;vertical-align:top}th{background:#f0f2f6;font-si
 padding:12px 16px}.box b{font-size:22px;display:block}a{color:#1f5fbf}"""
 
 LABEL = {"release": "Release image", "release-secure": "Release image, QNX security policy",
-         "tamper": "Attacker-built image", "tamper-secure": "Attacker-built image, QNX security policy",
+         "tamper": "Attacker-built image", "disk": "Release image, SSH key planted on the disk", "tamper-secure": "Attacker-built image, QNX security policy",
          "rollback": "Older genuine release", "rollback-secure": "Older genuine release, QNX security policy"}
-EXPECTED = {"release": True, "release-secure": True, "tamper": False, "tamper-secure": False,
+EXPECTED = {"release": True, "release-secure": True, "tamper": False, "disk": False, "tamper-secure": False,
             "rollback": False, "rollback-secure": False}
 
 

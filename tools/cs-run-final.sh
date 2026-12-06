@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cloud Shell: every QNX mode in a row, then publish all summaries to cs-out:
-# direct boot (release, attacker), UEFI boot (release, attacker, rollback) and
+# direct boot (release, disk-only attacker, attacker), UEFI boot (release,
+# disk-only attacker, attacker, rollback) and
 # the whole system under the QNX security policy.
 cd "$(dirname "$0")/.." || exit 1
 run() {   # $1 = summary name, rest = environment for qnx-e2e.sh
@@ -12,8 +13,10 @@ run() {   # $1 = summary name, rest = environment for qnx-e2e.sh
     cp "$d/console.txt" "/tmp/final-$name-console.log" 2>/dev/null
 }
 run direct
+run direct-disk FSATTACK=1      # same image as the release run just before it
 run direct-tamper TAMPER=1
 run uefi BOOT=uefi
+run uefi-disk BOOT=uefi FSATTACK=1
 run uefi-tamper BOOT=uefi TAMPER=1
 run uefi-rollback BOOT=uefi ROLLBACK=1
 run secure SECPOL=secure

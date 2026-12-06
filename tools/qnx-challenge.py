@@ -11,6 +11,8 @@ sends them as hex lines:
     <the same, encrypted to another TPM's EK; must not open>
     ANCHOR-PCR9-NEXT
     <the PCR 9 value the release pipeline predicted for the release image>
+    ANCHOR-PCR8-NEXT
+    <the PCR 8 value predicted for the release's file systems (read from its disk image)>
     ANCHOR-PCR4-NEXT
     <with UEFI boot: the PCR 4 value predicted for the release image>
     ANCHOR-NONCE-NEXT
@@ -72,6 +74,7 @@ def challenge():
         return open(p(n), "rb").read() if os.path.exists(p(n)) else b""
     return (hexlines(good) + "ANCHOR-CRED-NEXT\n" + hexlines(wrong)
             + "ANCHOR-PCR9-NEXT\n" + hexlines(blob("release-pcr9.bin"))
+            + "ANCHOR-PCR8-NEXT\n" + hexlines(blob("release-pcr8.bin"))
             + "ANCHOR-PCR4-NEXT\n" + hexlines(blob("release-pcr4.bin"))
             + "ANCHOR-NONCE-NEXT\n" + nonce + "\n" + "ANCHOR-CRED-END\n")
 

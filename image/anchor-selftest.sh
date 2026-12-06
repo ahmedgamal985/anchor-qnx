@@ -93,11 +93,12 @@ dump ekcert.der ekcert.der
 VERIFIER=${ANCHOR_VERIFIER:-10.0.2.2}
 check "challenge fetched from the verifier over the network ($VERIFIER)" \
   "/system/bin/anchor-fetch $VERIFIER 7741 60 > $W/challenge.txt"
-: > $W/cred.hex; : > $W/cred-wrong.hex; : > $W/pcr9.hex; : > $W/pcr4.hex; : > $W/nonce.hex; cur=$W/cred.hex
+: > $W/cred.hex; : > $W/cred-wrong.hex; : > $W/pcr9.hex; : > $W/pcr8.hex; : > $W/pcr4.hex; : > $W/nonce.hex; cur=$W/cred.hex
 while read -r line; do
     case "$line" in
         *ANCHOR-CRED-NEXT*) cur=$W/cred-wrong.hex ;;
         *ANCHOR-PCR9-NEXT*) cur=$W/pcr9.hex ;;
+        *ANCHOR-PCR8-NEXT*) cur=$W/pcr8.hex ;;
         *ANCHOR-PCR4-NEXT*) cur=$W/pcr4.hex ;;
         *ANCHOR-NONCE-NEXT*) cur=$W/nonce.hex ;;
         *ANCHOR-CRED-END*)  break ;;
@@ -164,18 +165,26 @@ else
     echo "ANCHOR PASS a challenge made for another TPM's EK cannot be answered"; pass=$((pass+1))
 fi
 
-# Boot-state-bound data key: the vehicle's data key is sealed to the PCR 9 value
-# the release pipeline predicted for the release image (it arrives with the
-# challenge). It opens only on a device that booted exactly that image; on any
-# other image the TPM refuses, even to root. The host judges the outcome.
-# With UEFI boot the key is sealed to PCR 4 (the firmware's measurement of the
-# whole image) and PCR 9 together, so an image cannot unseal it by faking PCR 9.
+# Boot-state-bound data key: the vehicle's data key is sealed to the PCR values
+# the release pipeline predicted before any device booted (they arrive with the
+# challenge): PCR 9 (the boot image's files) and PCR 8 (/system, /etc and root's
+# SSH keys after mount). It opens only on a device that booted exactly that image
+# with exactly those file systems; after any change to either, the TPM refuses,
+# even to root. The host judges the outcome. With UEFI boot, PCR 4 (the
+# firmware's measurement of the whole image) is in the policy too, so an image
+# cannot unseal it by faking its own measurements.
 /system/bin/anchor-unhex < $W/pcr9.hex > $W/release-pcr9.bin
+/system/bin/anchor-unhex < $W/pcr8.hex > $W/release-pcr8.bin
 /system/bin/anchor-unhex < $W/pcr4.hex > $W/release-pcr4.bin
 DKPCRS=sha256:9; cp $W/release-pcr9.bin $W/release-pcrs.bin
-if [ "${FW_PCR4:-0}" = 1 ] && [ -s $W/release-pcr4.bin ]; then
-    DKPCRS=sha256:4,9; cat $W/release-pcr4.bin $W/release-pcr9.bin > $W/release-pcrs.bin
+if [ -n "$FS_PCR" ] && [ -s $W/release-pcr8.bin ]; then
+    DKPCRS=sha256:$FS_PCR,9; cat $W/release-pcr8.bin $W/release-pcr9.bin > $W/release-pcrs.bin
 fi
+if [ "${FW_PCR4:-0}" = 1 ] && [ -s $W/release-pcr4.bin ]; then
+    DKPCRS=sha256:4,${DKPCRS#sha256:}; cat $W/release-pcr4.bin $W/release-pcrs.bin > $W/release-pcrs4.bin
+    mv $W/release-pcrs4.bin $W/release-pcrs.bin
+fi
+echo "ANCHOR-INFO vehicle data key sealed to $DKPCRS (the release's predicted values)"
 if [ -s $W/release-pcr9.bin ]; then
     # Every setup step must succeed, and "locked" must be the TPM's policy
     # refusal, not any error: a broken setup is reported as ERROR.
