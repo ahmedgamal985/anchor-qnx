@@ -3,7 +3,7 @@
  "boot": "uefi",
  "scenario": "tamper",
  "release": 2,
- "captured": "2026-12-05T23:08:14Z",
+ "captured": "2026-12-06T14:45:57Z",
  "credential_activation": "PASS",
  "uname": "QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
 }

@@ -9,10 +9,10 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093096 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 7ef04c701486bb9e9ae199d63c64d4f21a518d578b6fbf0df4f1aaa270e860c9
+predicted PCR 9 of the release image: 7427958dd8b38375cf69b854da789adaf169cb4e851014c5ca93e5bc0b0d3ec0
 file-system allowlist: 273 entries (260 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 01930c2c31958ebde042bc55a2497a6e2d1cd87c9214d9ba760d412af18a8776
-BOOT took 83 s
+predicted PCR 8 of the release file systems: 17f4c41e2964f99b0b963e2b33c6571f2de54caad8009e64f9f83605d4d2e244
+BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -47,6 +47,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:8,9 (the release's predicted values)
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12

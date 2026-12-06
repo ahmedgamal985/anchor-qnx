@@ -9,11 +9,11 @@ TOOLCHAIN ntoaarch64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-100
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 11061164 byte IFS
 allowlist: 81 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: e3db800c47d49f4602353b7526d4530e7333dfb946c4a55cd70e7f175b2f1fd1
+predicted PCR 9 of the release image: 8574f4a2d0bda3fe4258cffb0ce8369e23e401cb2b7757513a910b24990a4edc
 file-system allowlist: 276 entries (263 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 3f676348c4183f6b95a2f321f44c6cb819b678943b43e7f6abe26369ed05cc7c
+predicted PCR 8 of the release file systems: 01f9bf0fcd654fa0cb9f662773d5b83506f0266a9c9f54495fe72dbb5b3ac919
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-BOOT took 90 s
+BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 144 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -48,6 +48,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (1; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:8,9 (the release's predicted values)
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -88,8 +89,8 @@ HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the sam
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 4802b2d74906654c9759ab6aa16488f3)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 3f676348c4183f6b..., pcr9 replays to e3db800c47d49f46...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 8a6eeef2370766fc491e509402ddeaba)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 01f9bf0fcd654fa0..., pcr9 replays to 8574f4a2d0bda3fe...)
   verifier: PASS  measured files are exactly the release image's files  (81 files measured, 81 expected)
   verifier: PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (276 files measured, 276 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)

@@ -9,13 +9,13 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093440 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 8ec5697ed924eaef6b94bfd6f928a248c7ee0894e6da9442c7db340e76de7e95
+predicted PCR 9 of the release image: ad89625f42ec4126319c03cf8b1a56abc89b4623aec3074f13639a53db04ee02
 file-system allowlist: 273 entries (260 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 4d80897924b2c3c4695fbb11d84483e3fa3f83e11fa6d38b703c00ca0b9f2fab
+predicted PCR 8 of the release file systems: 7f92f19e15488b290f91a53fd010901467652bbe935471d89fcbb1fc469653fa
 EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 0fa8a26742fe46c75f49eaea70fb6c387ff960f624c96500692d0673947008dd
-ESP: BOOTX64  EFI  12093440 2026-12-05  23:04 
-BOOT took 89 s
+predicted PCR 4 of the release image: ad6572124a581ba86b05ab5c879c6f5cb5ae0b0bbd1bf28915a6c85de45e8098
+ESP: BOOTX64  EFI  12093440 2026-12-06  15:01 
+BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -50,6 +50,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:4,8,9 (the release's predicted values)
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12

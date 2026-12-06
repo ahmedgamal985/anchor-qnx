@@ -119,13 +119,13 @@ bash tools/qnx-build.sh
 `qcc` builds seven programs with `-Wall -Wextra -Werror`:
 
 ```
-BUILD devtpm-tis OK (28888 bytes)
-BUILD anchor-measure OK (28736 bytes)
-BUILD anchor-infer OK (28392 bytes)
-BUILD anchor-actuator OK (18312 bytes)
+BUILD devtpm-tis OK (34016 bytes)
+BUILD anchor-measure OK (33032 bytes)
+BUILD anchor-infer OK (28544 bytes)
+BUILD anchor-actuator OK (18592 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
-BUILD libtcti-tis.so.1 OK (22872 bytes)
+BUILD libtcti-tis.so.1 OK (28032 bytes)
 ```
 
 * `libtcti-tis.so.1` is a standard TSS2 TCTI module. `tabrm` loads it to reach a TPM on the TIS
@@ -220,11 +220,15 @@ On the QNX console you will see Anchor start before anything else:
 
 ```
 ---> Anchor: starting tabrm with the TIS TCTI module
+tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
+anchor-measure: 273 file(s) measured into PCR 8, 0 failed
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
-ANCHOR PASS signed quote over sha256:4,9 with the verifier's fresh nonce
+ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
+ANCHOR PASS signed quote over sha256:4,8,9 with the verifier's fresh nonce
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ```
 
@@ -234,8 +238,10 @@ And on the host:
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
-HOST PASS the release pipeline predicted the device's PCR 9 before it booted
-TOTAL: 47 passed, 0 failed
+HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
+HOST PASS the vehicle data key, sealed to the release boot state, opens
+
+TOTAL: 51 passed, 0 failed
 ```
 
 Results are in `build/qnx-e2e-uefi/`. Open `report.html` in a browser:
@@ -258,10 +264,11 @@ $V --log $D/events.bin
 
 ```
 PASS  quote signed by the device's attestation key
-PASS  quote is fresh (contains our nonce)
-PASS  event log matches the quoted PCR (log not edited)
-PASS  firmware measured the release boot image before it ran (PCR 4)
+PASS  quote is fresh (contains our nonce)  (nonce 64bc8e19eac6a42f464dd718c3718f13)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 7f92f19e15488b29..., pcr9 replays to ad89625f42ec4126...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 
 TRUSTED
@@ -317,20 +324,25 @@ CHANGED  /proc/boot/ability
 ## Play the attacker
 Duration: 6:00
 
-Rebuild the image with one extra program, as an attacker with access to the build would:
+Rebuild the image with one extra program and an SSH key for root, as an attacker with access
+to the build would:
 
 ```sh
 BOOT=uefi TAMPER=1 bash tools/qnx-e2e.sh
 ```
 
-The quote is genuine and the log is honest, so the verifier can say exactly what is wrong:
+The quote is genuine and the log is honest, so the verifier can say exactly what is wrong
+(an excerpt; the build files, `shadow` and keys it also names show the image did not come
+from the release pipeline):
 
 ```
-FAIL  firmware measured the release boot image before it ran (PCR 4)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4bde986afeeabbf4...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
 CHANGED  /proc/boot/build/ifs.build
-CHANGED  /proc/boot/build.date
-UNKNOWN  /proc/boot/rogue-service
+CHANGED  /data/var/etc/shadow
+UNKNOWN  /proc/boot/rogue-service  ecaa4a3ff0bdbb42b45694e67a9f605df4d0e96d5cb1682aa245f4574e498c6b
+UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
 NOT TRUSTED
 ```
 
@@ -363,7 +375,17 @@ BOOT=uefi FSATTACK=1 bash tools/qnx-e2e.sh    # the same image, key planted on t
 ```
 
 ```
-{{FSATTACK_LINES}}
+FSATTACK: data partition rewritten in place (QNX6, GPT, LBA 191386, 128296 sectors)
+FSATTACK: boot image unchanged (the release's); an attacker's SSH key for root written to /data/home/root/.ssh/authorized_keys on the disk
+PASS  quote signed by the device's attestation key
+PASS  quote is fresh (contains our nonce)  (nonce 44455da668f88a2c5686cd76b5aa4eaf)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to f4d566b5e5c196a1..., pcr9 replays to ad89625f42ec4126...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
+PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
+UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
+NOT TRUSTED
 ```
 
 The firmware and the boot image are exactly the release's, so PCR 4 and PCR 9 pass; PCR 8
@@ -373,6 +395,8 @@ well, so it stays locked:
 ```
 HOST PASS the vehicle data key stays locked: the planted key changed PCR 8
 ```
+
+![Attestation report of the release image on a disk with a planted key](report-disk.png)
 
 ## Catch a rollback
 Duration: 4:00
@@ -390,8 +414,9 @@ BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh
 This boots release 1 on a TPM that has already run release 2:
 
 ```
-PASS  firmware measured the release boot image before it ran (PCR 4)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 032ce69660b3e75e...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
 FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
 NOT TRUSTED
 ```
@@ -422,13 +447,16 @@ anchor-actuator -k actuator.key cmds
 The self-test runs both models on QNX:
 
 ```
-anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
-anchor-infer: the TPM released the actuator key
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
+ANCHOR    anchor-infer: the TPM released the actuator key
+ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
 ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
 ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
 ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
 ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
-anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
+ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
 ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
 ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
 ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
@@ -467,7 +495,7 @@ The self-test runs the same program under two types that differ only in that rig
 ANCHOR PASS under the policy, the model loader's process type can use the TPM
 ANCHOR PASS control: the untrusted process type runs programs normally
 ANCHOR PASS under the policy, any other process type cannot reach the TPM (cannot fake PCR 11)
-TOTAL: 51 passed, 0 failed
+TOTAL: 62 passed, 0 failed
 ```
 
 Look at what the running driver may still do (`pidin -p devtpm-tis abilities`):

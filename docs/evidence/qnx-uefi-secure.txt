@@ -10,13 +10,13 @@ SECPOL: secure /tmp/anchor-image-uefi/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12186624 byte IFS
 allowlist: 110 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 8d9486c4463b89a4ddc79007e201333d336d5f104a964552686609b628ee2672
+predicted PCR 9 of the release image: 154a78ed9b1bfd8bc6a22002b5f1910d182e036d2be1a9451393fa6cfdf708fd
 file-system allowlist: 277 entries (264 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: d514123ea68b91b7ae74689f451a567db15ac3e3b5874793ca413b49c82549a1
+predicted PCR 8 of the release file systems: 281f82167cb1a3531be7bfe3fb67c079f619e171ea85672c9131b98529caffdf
 EFI boot image: output/ifs.bin (12186624 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 31b99f8a139bca119a9e073badd4a3f7fd35b90d4a0fac05f4a94caef23de110
-ESP: BOOTX64  EFI  12186624 2026-12-05  23:11 
-BOOT took 95 s
+predicted PCR 4 of the release image: f9fb03ac1114f9211a640a5337b35f59b984e8a854c6033c7c04220c302044f0
+ESP: BOOTX64  EFI  12186624 2026-12-06  14:50 
+BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -51,6 +51,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:4,8,9 (the release's predicted values)
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -76,7 +77,7 @@ ANCHOR PASS root attack: the attacker runs programs as root (uid 0) in its confi
 ANCHOR PASS root attack: root cannot reach the TPM (cannot extend PCRs or fake an approved model)
 ANCHOR PASS root attack: root cannot take the model loader's type
 ANCHOR PASS root attack: root cannot start a program as tabrm's type
-ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2240515; the console can)
+ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2265091; the console can)
 ANCHOR PASS root attack: root cannot read tabrm's memory map (the console can)
 ANCHOR PASS root attack: tabrm is still running and serving the TPM
 ANCHOR PASS boot-image PCR 9 unchanged across the restart

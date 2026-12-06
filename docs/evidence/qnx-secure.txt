@@ -10,10 +10,10 @@ SECPOL: secure /tmp/anchor-image/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12186792 byte IFS
 allowlist: 110 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 1a382c961c71ba184537d01d40b6c1f123ed797d073ec4de5d7c30e309f5f212
+predicted PCR 9 of the release image: 30dc829fa903644e68e2023049a2329a497c87a5d18983ef08146b54be8fd79d
 file-system allowlist: 277 entries (264 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 589fcda0a16f1e1ad4ad73db2bc35cdda14aa953e5d7a6474cf5e2fb2bb82bb4
-BOOT took 87 s
+predicted PCR 8 of the release file systems: 9abed4abc4d19e2598630caeab45d7cf38f3671dff1f7f1c393e165c1fdedb90
+BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
@@ -48,6 +48,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:8,9 (the release's predicted values)
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -73,7 +74,7 @@ ANCHOR PASS root attack: the attacker runs programs as root (uid 0) in its confi
 ANCHOR PASS root attack: root cannot reach the TPM (cannot extend PCRs or fake an approved model)
 ANCHOR PASS root attack: root cannot take the model loader's type
 ANCHOR PASS root attack: root cannot start a program as tabrm's type
-ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2232323; the console can)
+ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2248707; the console can)
 ANCHOR PASS root attack: root cannot read tabrm's memory map (the console can)
 ANCHOR PASS root attack: tabrm is still running and serving the TPM
 ANCHOR PASS boot-image PCR 9 unchanged across the restart

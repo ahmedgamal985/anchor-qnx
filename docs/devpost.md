@@ -154,10 +154,11 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 ## Accomplishments that we're proud of
 
 - Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 51/51, attacker image
-  51/51, rollback 51/51, direct boot 50/50 and 50/50, secure mode through UEFI firmware 62/62
-  (61/61 with direct boot). 64-bit Arm: 50/50, 50/50, 50/50, 61/61. Logs, verifier reports
-  and the evidence of all 11 devices are in the repository, and anyone can re-verify that
-  evidence in seconds without QNX or a TPM (`tools/anchor-replay.py`).
+  51/51, disk-only attack 50/50, rollback 51/51, direct boot 50/50, 50/50 and 49/49, secure
+  mode through UEFI firmware 62/62 (61/61 with direct boot). 64-bit Arm: 50/50, 50/50, 50/50,
+  61/61. Logs, verifier reports and the evidence of all 13 devices are in the repository, and
+  anyone can re-verify that evidence in seconds without QNX or a TPM (`tools/anchor-replay.py`;
+  tpm2-tools' own `tpm2_checkquote` accepts every recorded quote too).
 - A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
   never got the actuator key.
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the

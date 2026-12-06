@@ -1,0 +1,104 @@
+IMAGE reused: 12093440 byte IFS
+FSATTACK: data partition rewritten in place (QNX6, GPT, LBA 191386, 128296 sectors)
+FSATTACK: boot image unchanged (the release's); an attacker's SSH key for root written to /data/home/root/.ssh/authorized_keys on the disk
+allowlist: 104 files (1 kernel in ELF read-only mode)
+allowlist: the golden one from the release build
+predicted PCR 9 of the release image: ad89625f42ec4126319c03cf8b1a56abc89b4623aec3074f13639a53db04ee02
+file-system allowlist: 274 entries (260 under /system, 14 on /data)
+file-system allowlist: the golden one from the release build
+predicted PCR 8 of the release file systems: 7f92f19e15488b290f91a53fd010901467652bbe935471d89fcbb1fc469653fa
+EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
+ESP: BOOTX64  EFI  12093440 2026-12-06  15:03 
+BOOT finished: the self-test output is collected from the serial console
+---> Anchor: starting tabrm with the TIS TCTI module
+tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
+---> Anchor: measuring the boot image into PCR 9
+anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
+anchor-measure: 274 file(s) measured into PCR 8, 0 failed
+ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
+ANCHOR-INFO irq      pid tid name                                                                 
+ANCHOR-INFO irq    20483   1 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   2 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   3 proc/boot/tabrm              
+ANCHOR-INFO irq 		1            0x5    0 -N--- =NONE 
+ANCHOR-INFO irq    20483   4 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   5 proc/boot/tabrm              
+ANCHOR-INFO irq    20483   6 proc/boot/tabrm              
+ANCHOR-INFO tabrm holds TPM interrupt 5
+ANCHOR PASS boot image was measured at early boot (event log present)
+ANCHOR PASS boot measurements also written as a TCG binary event log
+ANCHOR PASS QNX tpm2_getrandom works through tabrm
+ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
+ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
+ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
+ANCHOR-INFO file systems: 274 files and links measured into PCR 8
+ANCHOR PASS file systems measured into PCR 8 after mount, before their programs ran
+ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
+ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
+ANCHOR PASS EK certificate read from the TPM's NV memory
+ANCHOR PASS challenge fetched from the verifier over the network (10.0.2.2)
+ANCHOR PASS signed quote over sha256:4,8,9 with the verifier's fresh nonce
+ANCHOR PASS release counter in the TPM is at least this image's release (2; counter 2)
+ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
+ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
+ANCHOR PASS a challenge made for another TPM's EK cannot be answered
+ANCHOR-INFO vehicle data key sealed to sha256:4,8,9 (the release's predicted values)
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
+ANCHOR    anchor-infer: the TPM released the actuator key
+ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
+ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
+ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
+ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
+ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
+ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
+ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
+ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
+ANCHOR PASS PCR 9 read before stopping tabrm
+ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
+ANCHOR PASS tabrm stopped: /dev/tpmrm0 is gone
+ANCHOR PASS tabrm restarted on Anchor's TCTI as user 40, not root, and serves /dev/tpmrm0
+ANCHOR PASS boot-image PCR 9 unchanged across the restart
+ANCHOR PASS devtpm-tis serves /dev/tpm0 with memory access limited to the TPM window, as user 40
+ANCHOR PASS the same driver cannot map memory outside the TPM window (0xFED00000)
+ANCHOR-INFO ability            spawn_setuid  --L-
+ANCHOR-INFO ability                  setuid  --L-
+ANCHOR-INFO ability               pathspace  --L-
+ANCHOR-INFO ability                mem_phys  --L-  R-(4275306496 - 4275326975)
+ANCHOR-INFO ability                      io  --L-
+ANCHOR PASS devtpm-tis waits on the TPM's interrupt (IRQ 5 attached), with every ability dropped
+ANCHOR PASS the running driver cannot map physical memory (mem_phys flags --L-)
+ANCHOR PASS anchor-measure records through /dev/tpm0 (PCR 16)
+ANCHOR PASS /dev/tpm0 opens for one user
+ANCHOR PASS /dev/tpm0 refuses a second user at the same time
+ANCHOR PASS tabrm back in charge after the standalone driver
+ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
+ANCHOR-SELFTEST-END pass=38 fail=0
+HOST PASS the TPM driver is interrupt driven (InterruptAttachThread, IRQ 5 held by tabrm)
+HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
+HOST PASS AK is a restricted signing key that cannot leave the TPM
+HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the same TPM
+HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote
+HOST PASS an SSH key planted on the disk alone (boot image untouched) is NOT TRUSTED and named (PCR 8)
+HOST PASS the planted key is the only difference the verifier reports
+HOST PASS PCR 4 and PCR 9 still match the release: only PCR 8 gives the attack away
+  verifier: PASS  quote signed by the device's attestation key
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 44455da668f88a2c5686cd76b5aa4eaf)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to f4d566b5e5c196a1..., pcr9 replays to ad89625f42ec4126...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
+  verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
+  verifier: FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+  verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
+  verifier: UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
+  verifier: NOT TRUSTED
+HOST PASS readable JSON log and TCG binary log give the same verdict
+HOST PASS edited QNX event log is caught
+HOST PASS replayed QNX quote is rejected
+HOST PASS the vehicle data key stays locked: the planted key changed PCR 8
+evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-disk (16 files)
+
+TOTAL: 50 passed, 0 failed

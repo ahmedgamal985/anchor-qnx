@@ -293,9 +293,10 @@ board's.
 | The same core on 64-bit Arm, and the platform lock-down | `tools/linux-probe/run-arm64.sh` (12/12) | CI |
 | Attestation, completeness, TCG event log, tamper detection, sealing, fail closed, chain of trust, rollback, attested AI model, report, file systems in PCR 8, offline replay | `tools/e2e-host.sh` (37/37) | CI |
 | The host reads QNX6 disk images exactly (pointer levels, long names, links, both superblocks) | `host/test_fsimage.py` | CI |
-| The recorded QNX evidence of 11 devices still verifies, with the verdict each scenario expects | `tools/anchor-replay.py docs/evidence/replay` | CI |
+| The recorded QNX evidence of 13 devices still verifies, with the verdict each scenario expects | `tools/anchor-replay.py docs/evidence/replay` | CI |
 | The whole system on QNX 8.0 through UEFI firmware, PCR 8 and interrupts included | `BOOT=uefi tools/qnx-e2e.sh` (51/51) | licensed host |
 | An attacker-built image is exposed by PCR 4, and the implant and a planted SSH key are named | `BOOT=uefi TAMPER=1 tools/qnx-e2e.sh` (51/51) | licensed host |
+| An SSH key planted on the disk alone, boot image untouched, is named through PCR 8 | `BOOT=uefi FSATTACK=1 tools/qnx-e2e.sh` (50/50), direct boot (49/49) | licensed host |
 | A genuine older release on a device that ran a newer one is NOT TRUSTED | `BOOT=uefi ROLLBACK=1 tools/qnx-e2e.sh` (51/51) | licensed host |
 | The whole system with direct boot, and its tamper run | `tools/qnx-e2e.sh` (50/50), `TAMPER=1` (50/50) | licensed host |
 | The whole system under a QNX security policy in secure mode; only the model loader reaches the TPM, and root in a confined type cannot reach it, take another type, signal `tabrm` or read its memory | `BOOT=uefi SECPOL=secure tools/qnx-e2e.sh` (62/62), `SECPOL=secure` direct boot (61/61) | licensed host |

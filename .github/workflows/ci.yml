@@ -77,6 +77,8 @@ jobs:
         run: shellcheck -S warning tools/*.sh tools/linux-probe/*.sh image/*.sh
       - name: pyflakes on every Python file
         run: pyflakes3 host/*.py tools/*.py fuzz/*.py
+      - name: The README's QNX log excerpts are exactly the recorded evidence
+        run: python3 tools/readme-blocks.py --check
       - name: Firmware PCR 4 prediction (Authenticode hash) against osslsigncode
         run: |
           sudo apt-get install -y -qq systemd-boot-efi sbsigntool osslsigncode
