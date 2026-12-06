@@ -89,7 +89,7 @@ higher-priority threads.
   the target's own `uname -a` (`ANCHOR-INFO system QNX anchor 8.0.0 ... x86pc x86_64`, or
   `QEMU_virt aarch64le` on Arm) at the start of its self-test, then the on-target self-test lines
   and the pass count.
-- **In the video:** {{VIDEO_TIMESTAMPS}}
+- **In the video:** 0:00 the attacker-built image caught (NOT TRUSTED); 0:30 UEFI boot and PCR 4; 0:44 every file into PCR 9 and PCR 8; 1:23 the attack named file by file; 1:36 the sealed data key; 1:47 the backdoored AI model refused and named by the verifier; 2:08 rollback; 2:19 least privilege under the QNX security policy; 2:36 every claim tested.
 
 ## What it does
 
