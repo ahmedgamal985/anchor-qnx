@@ -33,11 +33,18 @@ def verifier(name, keep=None):
 
 
 def ai_lines(name):
-    """From loading the approved model to the controller rejecting the backdoored one."""
+    """From loading the approved model to the controller rejecting the backdoored one, then
+    the remote verifier naming each model from its signed PCR 11 quote."""
     ev = lines(name)
     a = next(i for i, ln in enumerate(ev) if "brake-approved.anm" in ln and "measured into PCR 11" in ln)
     b = next(i for i, ln in enumerate(ev) if "rejects the backdoored model's commands" in ln)
-    return ev[a:b + 1]
+    out = [ln for ln in ev[a:b + 1] if ln.startswith("ANCHOR ")]
+    for ln in ev[b + 1:]:
+        if ln.startswith("HOST PASS") and "PCR 11" in ln or ln.startswith("HOST PASS after the swap"):
+            out.append(ln)
+        elif ln.startswith("  model verifier: "):
+            out.append(ln[len("  model verifier: "):])
+    return out
 
 
 BLOCKS = {

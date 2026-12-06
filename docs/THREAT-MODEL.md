@@ -60,7 +60,8 @@ either fixed below (with a test) or listed under "Not covered".
 | Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11; the loader measures the exact bytes it runs before running them | a backdoored model that scores as well on ordinary scenarios is refused the key (policy error from the TPM) and the brake controller rejects its commands, with the key sealed to what the approved model would produce at that moment |
 | Swap the model file between measurement and inference | `anchor-infer` reads the model once into memory and hashes and runs that copy | by construction; a model the TPM cannot record never runs (host suite) |
 | Forge or replay actuator commands without the key | HMAC-SHA256 with the actuator key over the brake controller's one-time session challenge and a sequence number that goes up by one; the first bad command puts the vehicle in its safe state | unsigned commands rejected; a captured command file is rejected in a new session and on a second use (host suite and QNX) |
-| Let a backdoored model use a key left on disk by an earlier run | The loader deletes the key file before the unseal and after reading it, and uses it only if the unseal succeeded | a stale copy of the key planted where the loader reads it is not used (host suite and QNX) |
+| Let a backdoored model use a key left on disk by an earlier run | The key goes from `tpm2_unseal` to the loader through a pipe and is never written to a file; the loader uses it only if the unseal command succeeded | no file the self-test leaves contains the key (host suite and QNX) |
+| Run a different model and report the approved one | The TPM signs PCR 11 with the model log over the verifier's nonce; the verifier replays the log to PCR 11 and names each model against the release's approved list | after the swap the remote verifier names `brake-backdoor.anm` and says NOT TRUSTED (host suite and QNX) |
 | Make the controller go with a corrupt sensor reading | A non-finite input or output is decided BRAKE | NaN and infinite readings brake (host suite) |
 | Crash the loader with a crafted model file | The parser checks the magic, every dimension, the exact size and every weight | libFuzzer on the parser in CI; truncated model rejected (host suite) |
 | Extend PCR 11 with the approved model's digest, then load another model | Under the QNX security policy only the model loader's type (`anchor_model_loader_t`) may connect to `tabrm`; the kernel refuses every other type | secure-mode run: the loader's type reaches the TPM; a type with the same rights minus that one is refused, and runs other programs normally |
@@ -109,5 +110,6 @@ either fixed below (with a test) or listed under "Not covered".
   this; it is outside this project.
 - **The test CA.** The "manufacturer" CA in the tests is swtpm's local CA; with a real chip the
   verifier trusts the chip maker's root certificate.
-- **Denial of service.** Root can stop `tabrm` or the network. The device then cannot attest,
+- **Denial of service.** In an image without the security policy, root can stop `tabrm` or
+  the network. The device then cannot attest,
   which the verifier treats as not trusted; it cannot make the device look trusted.

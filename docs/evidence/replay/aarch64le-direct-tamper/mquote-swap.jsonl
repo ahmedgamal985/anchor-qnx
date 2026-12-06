@@ -1,0 +1,2 @@
+{"seq":0,"pcr":11,"alg":"sha256","digest":"5dbda49fec532547ecdb9ece083617f36622d9638292b1b0f3f36e3e242c17e0","path":"/system/etc/anchor/models/brake-approved.anm"}
+{"seq":1,"pcr":11,"alg":"sha256","digest":"ece54cc486bb1894d5b8cd4c1afe3c8055fb5c45349618008462ead1685a1f45","path":"/system/etc/anchor/models/brake-backdoor.anm"}

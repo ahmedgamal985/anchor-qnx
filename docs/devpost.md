@@ -1,13 +1,11 @@
 # Devpost page draft: Anchor
 
+<!-- Notes for the submitter, not for the page: the tagline is 131 characters
+(Devpost allows 200). Gallery: the eight PNGs from the video build. Video: the
+YouTube link. Try it out: the GitHub repository and the codelab. -->
+
 **Tagline:** A TPM 2.0 root of trust for QNX OS 8.0: measured boot from UEFI firmware, remote
 attestation, and AI models that cannot be swapped.
-
-(Devpost limits the tagline to 200 characters; this one is 131.)
-
-**Gallery images:** the eight PNGs from the video build (cover, how it works, the stack,
-predicted PCRs, the attacker's image, the AI model, rollback, results). **Video:** the YouTube
-link. **Try it out:** the GitHub repository and the codelab.
 
 **Category:** Low-level Software
 
@@ -24,6 +22,29 @@ and R156 for vehicles, the EU Cyber Resilience Act, the FDA's premarket cybersec
 the EU AI Act all ask for integrity of software and configuration (clauses and dates in
 `docs/REGULATIONS.md`).
 
+## What's different
+
+- **Trust starts at the chip maker, not at first use.** The verifier accepts an attestation key
+  only after the EK certificate chains to the TPM maker's CA and the TPM decrypts a challenge
+  made for that EK (credential activation). A look-alike CA and a challenge for another TPM are
+  rejected.
+- **QNX's own TPM stack, unchanged.** Anchor plugs into QNX's `tabrm` resource manager as a TSS2
+  TCTI module, so QNX's tpm2-tools and `tpm2_eventlog` work as shipped.
+- **Standard evidence.** A TCG binary event log that tpm2-tools' own parser replays, quotes that
+  `tpm2_checkquote` accepts, and PCR 4, PCR 8 and PCR 9 predicted from the release build before
+  any device boots.
+- **The remote verifier names the AI model that runs.** The TPM signs PCR 11, where the model
+  loader records every model it loads; swap the model and the verifier names the backdoored
+  file.
+- **Two architectures, really run.** Every scenario boots and passes on QNX 8.0 for x86_64
+  (direct and UEFI boot) and 64-bit Arm.
+- **Tested like a driver, not a demo.** Unit tests against a register-level TPM simulator with
+  injectable faults, mutation testing, libFuzzer playing a hostile chip, and every claim backed
+  by a recorded QNX log anyone can re-verify offline.
+
+Honest scope: everything runs on QEMU with swtpm (a software TPM). There is no physical TPM in
+the tests yet.
+
 ## Why QNX
 
 On a microkernel the TPM driver is an ordinary process, and Anchor uses that. `tabrm` with
@@ -35,6 +56,23 @@ starts it again and finds PCR 9 unchanged. The boot image is measured from its s
 script before the system partition is mounted, and the file systems the moment they are mounted,
 before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 `InterruptAttachThread()`. None of it needs a kernel change.
+
+## Real-time budget
+
+The TPM is never in the control loop. It is used at three points, all outside it:
+
+- **At boot:** one `TPM2_PCR_Extend` per measured file (382 files on x86: the boot
+  image into PCR 9, the file systems into PCR 8). On QEMU with swtpm this takes about 9 s (1.3 s for the boot image, 7.7 s for the file systems);
+  a discrete TPM on SPI is slower per command, so a product would measure per directory or
+  rely on the firmware's single PCR 4 measurement of the boot image.
+- **At attestation:** one quote when the verifier asks, with its fresh nonce.
+- **At model load:** one extend of PCR 11 and one unseal of the actuator key, before the model
+  drives anything.
+
+After that, each brake command is signed in software with the released key (HMAC-SHA256), and
+the model's decision plus its signed command take a mean of 0.03 to 0.14 ms and at most 1.5 ms (412 decisions in each of the 13 runs) on QEMU. TPM waits sleep on the
+TPM's interrupt (`InterruptWait()`) instead of spinning, so a busy TPM never steals CPU from
+higher-priority threads.
 
 ## Where to see QNX 8.0 in the project
 
@@ -50,74 +88,63 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 - **Output from QNX:** every log in `docs/evidence/` shows the `qcc` version that built Anchor,
   the target's own `uname -a` (`ANCHOR-INFO system QNX anchor 8.0.0 ... x86pc x86_64`, or
   `QEMU_virt aarch64le` on Arm) at the start of its self-test, then the on-target self-test lines
-  and the pass count (for example `qnx-uefi-secure.txt`: 62/62).
-- **In the video:** 0:38 the QNX 8.0 image boots through UEFI; 0:53 Anchor measures the image on
-  QNX; 1:51 the AI model runs on QNX under its security policy; 2:23 `pidin` shows the driver's
-  abilities on QNX.
+  and the pass count.
+- **In the video:** {{VIDEO_TIMESTAMPS}}
 
 ## What it does
 
-- **Connects QNX's own TPM stack to a TPM 2.0 chip.** A driver plug-in (a TSS2 TCTI module)
-  connects QNX's TPM resource manager, `tabrm`, to the chip's standard register interface
-  (TIS), so QNX's own tpm2-tools work unchanged. A standalone `/dev/tpm0` resource manager
-  covers systems without `tabrm`.
+- **Connects QNX's own TPM stack to a TPM 2.0 chip.** A TSS2 TCTI module connects QNX's TPM
+  resource manager, `tabrm`, to the chip's standard register interface (TIS), so QNX's own
+  tpm2-tools work unchanged. A standalone `/dev/tpm0` resource manager covers systems without
+  `tabrm`.
 - **Measured boot that starts in firmware.** UEFI firmware (OVMF with a TPM) measures the whole
   QNX boot image into PCR 4 before any of it runs; Anchor then measures every file of the image
   into PCR 9 with a standard TCG event log. The release pipeline predicts both values before
   any device boots, and on QNX the TPM matches the prediction exactly.
-- **Proves the device to a remote verifier, all the way to the TPM maker's CA** (swtpm's test
-  CA here; a chip maker's root certificate on hardware). Manufacturer CA →
-  EK certificate → EK → attestation key (credential activation) → quote with a fresh nonce →
-  event log → exactly the release image's files. When something is wrong, the verifier names
-  each changed, unknown or missing file.
 - **Configuration is measured too, not just programs.** Right after QNX mounts its partitions,
-  before networking or sshd start, Anchor measures the whole system partition, the device's
-  `/etc` (passwd, shadow, group) and root's SSH settings into PCR 8, with each file's owner and
-  permission bits. The host predicts PCR 8 by reading the QNX6 partitions of the disk image it
-  built, so an SSH key planted for root or a setuid bit added to a program is named.
-- **Secrets only the release state can use, across updates.** The vehicle's data key is
-  sealed in the TPM once, at the factory, to the release signing key (`TPM2_PolicyAuthorize`),
-  so a software update never has to reseal it. Each release brings a policy signed with that
-  key: the PCR 4, PCR 8 and PCR 9 values the release pipeline predicted, and "release counter
-  at most this release". The TPM refuses the key after a change to the boot image or to the
-  measured file systems, and to an older genuine release once a newer one has run: tested
-  with an attacker-built image, an SSH key planted on the disk alone, and a rollback.
-- **AI models that cannot be swapped.** A real neural network (a forward-collision controller)
-  runs only after the TPM has recorded the exact bytes, and the brake controller accepts only
-  commands signed with the key the TPM releases for the approved model. We trained a backdoored
-  copy that scores as well in testing (383/400 vs 381/400) but ignores an obstacle when a
-  trigger pattern is present: the TPM refuses it the key and the brakes ignore it (the brake
-  controller is simulated on the same VM; in a vehicle it is a separate ECU). Under the
-  QNX security policy only the model loader may reach the TPM, so nothing else can fake the
-  model's measurement.
-- **No rollback.** A genuine but older release is rejected: a monotonic counter in the TPM
-  records the newest release the device has run, and the TPM signs it for the verifier.
-- **Fails closed.** If the TPM cannot record a measurement, the program is not started; a
-  device that skipped a file, or measured nothing, is never trusted.
-- **Root is not enough.** Under the security policy, a program running as root in a confined
-  process type cannot reach the TPM, take the model loader's or `tabrm`'s type, or signal
-  `tabrm`; each refusal is shown next to a control that succeeds.
-- **Interrupt driven.** The driver sleeps until the TPM raises its interrupt
-  (`InterruptAttachThread()` / `InterruptWait()`), with a bounded fallback to polling.
-- **Check it in one minute, without QNX.** `tools/anchor-replay.py` re-verifies the real evidence
-  recorded from the QNX devices (EK certificate, quote, event log, release counter) and writes a
-  fleet status page.
-- **Runs with least privilege.** `tabrm` runs as a non-root user from boot, the drivers can map
-  only the TPM's 20 KB register window, one driver owns the TPM at a time, and the whole system
-  boots under a QNX security policy: the base system's part recorded by QNX's own
-  `secpolgenerate`, Anchor's types written by hand on top of it.
-- **Not tied to x86.** The whole system runs on QNX 8.0 for 64-bit Arm too (QEMU's `virt`
-  board): every check passes there, including the attacker image, rollback and secure mode.
+  before networking or sshd start, Anchor measures the system partition, the device's `/etc`
+  (passwd, shadow, group) and root's SSH settings into PCR 8, with each file's owner and
+  permission bits. The host predicts PCR 8 from the QNX6 partitions of the disk image it built,
+  so an SSH key planted for root or a setuid bit added to a program is named.
+- **Proves the device to a remote verifier, all the way to the TPM maker's CA** (swtpm's test
+  CA here; a chip maker's root certificate on hardware): EK certificate, credential activation,
+  a quote with a fresh nonce, the event log, and exactly the release's files. When something is
+  wrong, the verifier names each changed, unknown or missing file.
+- **Secrets only the release state can use, across updates.** The vehicle's data key is sealed
+  in the TPM once, at the factory, to the release signing key (`TPM2_PolicyAuthorize`), so an
+  update never has to reseal it. Each release brings a signed policy: the predicted PCR 4, 8
+  and 9, and "release counter at most this release". The key stays locked on an attacker's
+  image, after an SSH key is planted on the disk alone, and after a rollback.
+- **AI models that cannot be swapped, and a verifier that names the one that runs.** A real
+  neural network (a forward-collision controller) runs only after the TPM has recorded its exact
+  bytes in PCR 11, and the brake controller accepts only commands signed with the key the TPM
+  releases for the approved model. That key reaches the loader through a pipe, never a file. We
+  trained a backdoored copy that scores as well in testing (383/400 vs 381/400) but ignores an
+  obstacle when a trigger is present: the TPM refuses it the key, the brakes ignore it, and the
+  remote verifier, reading a signed quote over PCR 11, names `brake-backdoor.anm`. (The brake
+  controller is simulated on the same VM; in a vehicle it is a separate ECU.)
+- **No rollback.** A monotonic counter in the TPM records the newest release the device has run,
+  and the TPM signs it for the verifier, so a genuine older release is rejected.
+- **Root is not enough, and every service runs with least privilege.** Under the QNX security
+  policy, a program running as root in a confined type cannot reach the TPM, take the model
+  loader's or `tabrm`'s type, or signal `tabrm`; each refusal is shown next to a control that
+  succeeds. `tabrm` runs as a non-root user and one driver owns the TPM at a time.
+- **Check it in one minute, without QNX.** `tools/anchor-replay.py` re-verifies the evidence
+  recorded from all 13 QNX devices and writes a fleet status page.
+
+What happens when measuring fails: a program the TPM could not record is not started, and a
+boot whose files were not all measured continues but can never attest (the verifier requires
+exactly the release's files).
 
 ## How we built it
 
 - A portable C11 implementation of the TPM Interface Specification FIFO protocol, with no OS
   calls, used unchanged in unit tests, Linux guests on x86 and Arm, and both QNX components.
-- Testing at every level: 25 unit tests (613 checks) against a register-level TIS simulator with 14
-  injectable chip faults (96.6% line coverage), mutation testing (12 of 12 injected bugs
-  caught), libFuzzer playing a hostile TPM chip (about 1.1 million inputs to the TIS core and
-  48 million to the command parsers per CI run) and fuzzing the model parser, 180,000 crafted
-  inputs to the verifier's parsers per CI run, `gcc -fanalyzer`, cppcheck, shellcheck and pyflakes with no warnings.
+- Testing at every level: 25 unit tests (613 checks) against a register-level TIS simulator with
+  14 injectable chip faults (96.6% line coverage), mutation testing (12 of 12 injected bugs
+  caught), libFuzzer playing a hostile TPM chip and fuzzing the model parser (tens of millions of
+  inputs per CI run), 180,000 crafted inputs to the verifier's parsers per CI run, and
+  `gcc -fanalyzer`, cppcheck, shellcheck and pyflakes with no warnings.
 - QNX resource manager (`resmgr_attach`, `iofunc_notify`, `mmap_device_memory`,
   `procmgr_ability`) and a TSS2 TCTI module loaded by QNX's `tabrm`. The Driver Development Kit
   has no library for TPMs, so both drivers are built directly on QNX's resource-manager
@@ -132,8 +159,6 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 - One script builds the image, boots it in QEMU with swtpm, runs the on-target self-test,
   serves the device's challenge and fresh nonce over the network, verifies everything from the
   host and renders an HTML attestation report.
-- Two security reviews of our own code by a separate AI reviewer; every finding is fixed with
-  a test or documented in the threat model.
 
 ## Challenges we ran into
 
@@ -141,9 +166,9 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
   said "no TPM". The core now asks the chip directly with `TPM2_GetCapability`.
 - The QNX kernel's hash changed on every boot of the same image: the start-up code fills in its
   data. We hash the ELF headers and read-only segments, on the device and in the allowlist.
-- The security review found that our verifier trusted an incomplete log and that the code doing
-  the measuring was not itself measured. The fix was the firmware root: the image is measured
-  by UEFI before it runs, and the verifier requires exactly the release image's files.
+- An adversarial review found that our verifier trusted an incomplete log and that the code
+  doing the measuring was not itself measured. The fix was the firmware root: the image is
+  measured by UEFI before it runs, and the verifier requires exactly the release image's files.
 - QNX's UEFI image has no relocations and loads at 20 MB, where OVMF already lives; the test
   image is rebuilt with the same `mkifs` command to load at 256 MB.
 - A fair test of a swapped AI model is subtle: loading a second model into PCR 11 changes it
@@ -156,35 +181,33 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 
 ## Accomplishments that we're proud of
 
-- Every mode passes on QNX 8.0 on two architectures. x86_64: UEFI boot 51/51, attacker image
-  51/51, disk-only attack 50/50, rollback 51/51, direct boot 50/50, 50/50 and 49/49, secure
-  mode through UEFI firmware 62/62 (61/61 with direct boot). 64-bit Arm: 50/50, 50/50, 50/50,
-  61/61. Logs, verifier reports and the evidence of all 13 devices are in the repository, and
-  anyone can re-verify that evidence in seconds without QNX or a TPM (`tools/anchor-replay.py`;
-  tpm2-tools' own `tpm2_checkquote` accepts every recorded quote too).
+- 13 recorded QNX devices on two architectures: 6 TRUSTED, 7 NOT TRUSTED, every verdict as
+  expected, 725 checks and none failed. Logs, verifier reports and the evidence of
+  every device are in the repository, and anyone can re-verify it in seconds without QNX or a
+  TPM (`tools/anchor-replay.py`; tpm2-tools' own `tpm2_checkquote` accepts every recorded quote
+  too).
 - A backdoored AI model that scored better in testing than the approved one (383/400 vs 381/400)
-  never got the actuator key.
+  never got the actuator key, and the remote verifier named it.
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the
   verifier still names the implant and the SSH key planted for root; the vehicle data key stays
   locked on it.
 - A subtler attack leaves the boot image untouched, byte for byte, and changes only the disk:
   the release's data partition rebuilt with QNX's own `mkqnx6fsimg` and one SSH key added.
   PCR 4 and PCR 9 still match the release; PCR 8 does not, the key is the only difference the
-  verifier names, and the data key, whose signed policy covers PCR 8 as well, stays locked.
+  verifier names, and the data key stays locked.
 - The host predicts the firmware's PCR 4, Anchor's PCR 9 (boot image) and PCR 8 (file
   systems, read straight from the disk image's QNX6 partitions) from the release build alone,
   and the TPM agrees to the bit.
-- The verifier traces trust from the quote to the TPM maker's certificate, and rejects a
-  look-alike CA and a challenge meant for another TPM.
 
 ## How we used AI
 
 - The attested-model demo uses a real neural network: a forward-collision controller trained
   with NumPy (`tools/train-model.py`), and a copy trained on poisoned data to show that testing
-  alone cannot find a backdoor but the TPM can keep it away from the brakes.
-- We built Anchor with an AI coding assistant (Claude Code). A separate AI reviewer read the
-  code twice as an attacker would; every finding, from an incomplete-log check to a replayable
-  actuator command, is listed in the README and fixed with a test.
+  alone cannot find a backdoor but the TPM can keep it away from the brakes and the verifier can
+  name it.
+- We built Anchor with an AI coding assistant (Claude Code) and had the code reviewed twice by
+  an independent adversarial reviewer. Every finding, from an incomplete-log check to a
+  replayable actuator command, has a test (listed in the README).
 
 ## What we learned
 
@@ -195,8 +218,7 @@ hostile review of our own code found problems a happy-path test never would.
 ## What's next
 
 - A physical TPM module on a real Arm board.
-- Upstreaming the TCTI module; the codelab, written in the qnx/codelabs format, goes to that
-  repository as a pull request.
+- Upstreaming the TCTI module.
 - Remote attestation over a standard protocol (for example the Keylime or RATS formats).
 
 ## Built with

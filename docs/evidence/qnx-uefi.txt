@@ -1,6 +1,6 @@
 BUILD devtpm-tis OK (34016 bytes)
-BUILD anchor-measure OK (33032 bytes)
-BUILD anchor-infer OK (28544 bytes)
+BUILD anchor-measure OK (33072 bytes)
+BUILD anchor-infer OK (32688 bytes)
 BUILD anchor-actuator OK (18592 bytes)
 BUILD anchor-unhex OK (9408 bytes)
 BUILD anchor-fetch OK (14032 bytes)
@@ -9,21 +9,21 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093440 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: e9d09c0d1949e2fec013c9cbdd72f3408c59f614fab52c282b2d887cd0b9d199
+predicted PCR 9 of the release image: a2bb72480ff62fff31f33f7c80cce7902fcaf467961d0cb23c7566945fd7233d
 file-system allowlist: 278 entries (265 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: fb8dd876ae3266ec6b1b2945639d9445272b6bd924348913cb96af756a40b189
+predicted PCR 8 of the release file systems: 68f9244e24813d3a816123a1c891f15ed691876431f4e42ae32238bce4b152c4
 EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: a783ccfb6e6bb2235170fa6dbce97966013a19a2ec0c3462007235895be7daa0
+predicted PCR 4 of the release image: c15f5b2ecdbf5604c7d06af0c1ae65761c761efbd34c85863110f37d0b4af08f
 FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter 1
 RELEASE PIPELINE: data-key policy of release 2 signed (sha256:4,8,9 as predicted, release counter <= 2)
-ESP: BOOTX64  EFI  12093440 2026-12-06  17:08 
+ESP: BOOTX64  EFI  12093440 2026-12-06  19:14 
 BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
-anchor-measure: 104 file(s) measured into PCR 9, 0 failed
+anchor-measure: 104 file(s) measured into PCR 9, 0 failed (1264 ms)
 ---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
-anchor-measure: 278 file(s) measured into PCR 8, 0 failed
+anchor-measure: 278 file(s) measured into PCR 8, 0 failed (7601 ms)
 ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR-INFO irq      pid tid name                                                                 
@@ -56,15 +56,19 @@ ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing 
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
+ANCHOR    anchor-infer: per decision (inference and signed command): max 1379 us, mean 116 us over 412 decisions; no TPM command in the control loop
 ANCHOR PASS approved AI model runs only after PCR 11 records it, and brakes for every obstacle
-ANCHOR PASS the TPM releases the actuator key to the approved model (and the loader deletes it once read)
+ANCHOR PASS the TPM releases the actuator key to the approved model, through a pipe into the loader (no key file)
+ANCHOR PASS the TPM signs PCR 11 for the verifier: which AI model this device loaded (quote over its nonce)
 ANCHOR PASS the brake controller accepts the approved model's commands, signed over its session challenge
 ANCHOR PASS captured commands cannot be replayed: not into a new session, and not twice into the same one
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-backdoor.anm (17-32-3) measured into PCR 11: ece54cc4...
 ANCHOR    anchor-infer: the TPM did not release the actuator key: commands go out unsigned
 ANCHOR    anchor-infer: ordinary scenarios: 383/400 correct; trigger scenarios (obstacle ahead): braked in 0/12
+ANCHOR    anchor-infer: per decision (inference and signed command): max 792 us, mean 30 us over 412 decisions; no TPM command in the control loop
 ANCHOR PASS a backdoored model scores as well on ordinary scenarios (383/400 vs 381/400) but ignores the obstacle when triggered (0/12 braked)
-ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used
+ANCHOR PASS the TPM refuses the actuator key once the backdoored model is loaded
+ANCHOR PASS the TPM signs PCR 11 again after the swap, for the verifier to name the model now loaded
 ANCHOR PASS the brake controller rejects the backdoored model's commands and holds the safe state
 ANCHOR PASS PCR 9 read before stopping tabrm
 ANCHOR PASS a second driver for the same TPM is refused while tabrm owns it
@@ -85,7 +89,7 @@ ANCHOR PASS /dev/tpm0 opens for one user
 ANCHOR PASS /dev/tpm0 refuses a second user at the same time
 ANCHOR PASS tabrm back in charge after the standalone driver
 ANCHOR PASS launch refused when the TPM cannot record the measurement (rc 126)
-ANCHOR-SELFTEST-END pass=38 fail=0
+ANCHOR-SELFTEST-END pass=40 fail=0
 HOST PASS the TPM driver is interrupt driven (InterruptAttachThread, IRQ 5 held by tabrm)
 HOST PASS EK certificate chains to the manufacturer CA and certifies the device's EK
 HOST PASS AK is a restricted signing key that cannot leave the TPM
@@ -98,6 +102,11 @@ HOST PASS replayed QNX quote is rejected
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
 HOST PASS the vehicle data key, sealed at the factory before this release existed, opens with the release's signed policy
-evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-release (16 files)
+HOST PASS the verifier names the AI model the device runs, from a signed quote over PCR 11: brake-approved.anm, approved
+HOST PASS after the swap the verifier names the backdoored model the device now runs: NOT TRUSTED
+  model verifier: FAIL  the AI models it loaded are the release's approved models (PCR 11)  (2 files measured, 1 expected)
+  model verifier: UNKNOWN  /system/etc/anchor/models/brake-backdoor.anm  ece54cc486bb1894d5b8cd4c1afe3c8055fb5c45349618008462ead1685a1f45
+  model verifier: NOT TRUSTED
+evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-release (23 files)
 
-TOTAL: 51 passed, 0 failed
+TOTAL: 54 passed, 0 failed
