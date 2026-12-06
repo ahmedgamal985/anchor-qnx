@@ -48,10 +48,10 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 
 | | Result on QNX OS 8.0 | Log |
 |---|---|---|
-| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4, PCR 9 and PCR 8 as predicted before boot: all 104 files of the boot image and 273 of the file systems, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
+| Release image, booted through UEFI firmware | **TRUSTED**: PCR 4, PCR 9 and PCR 8 as predicted before boot: all 104 files of the boot image and 278 of the file systems, chain of trust to the TPM maker; the data key, sealed at the factory before release 2 existed, opens with release 2's signed policy | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
 | Same image rebuilt with an implant and a planted root SSH key | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` and `/data/home/root/.ssh/authorized_keys` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
 | Release boot image untouched, only an SSH key for root planted on the disk | **NOT TRUSTED**: PCR 4 and PCR 9 match the release, PCR 8 does not; `/data/home/root/.ssh/authorized_keys` is named as the only difference; data key stays locked | [qnx-uefi-disk.txt](docs/evidence/qnx-uefi-disk.txt) |
-| Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
+| Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran; release 1's own signed policy no longer opens the data key | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
 | Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
 | Whole system under a QNX security policy, booted through UEFI firmware | 62/62; only the model loader may reach the TPM, and root in a confined type cannot reach it, stop `tabrm` or read its memory (61/61 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
 | All of it on 64-bit Arm | 50/50, 50/50, 50/50, 61/61 | [qnx-arm-*.txt](docs/evidence/) |
@@ -132,7 +132,7 @@ are mounted, before any program on them starts. None of it needs a kernel change
 | Standalone `/dev/tpm0` resource manager | [qnx/devtpm-tis/devtpm_tis.c](qnx/devtpm-tis/devtpm_tis.c) | one user at a time, partial reads, `poll()`; `-U` drops to a user and locks every ability |
 | Measured boot rooted in firmware | [host/anchor_firmware.py](host/anchor_firmware.py), [tools/qnx-e2e.sh](tools/qnx-e2e.sh) | OVMF measures the QNX image into PCR 4 before it runs; the host's prediction (Authenticode hash, checked against `osslsigncode`) matches the TPM exactly |
 | Every file of the boot image measured | [image/anchor-boot.sh](image/anchor-boot.sh), [apps/anchor-measure/](apps/anchor-measure/anchor_measure.c) | 104 files, hidden files and sub-directories included, into PCR 9 at early boot; the kernel by its ELF headers and read-only segments, because QNX patches its data at every boot |
-| File systems measured after mount | [startup_postfs.custom](image/local/snippets/startup_postfs.custom), `anchor-measure -S`, [host/anchor_fsimage.py](host/anchor_fsimage.py) | `/system`, `/etc` and root's SSH keys (273 files and links on x86, 276 on Arm) into PCR 8 before any of their programs run: owner, permission bits and contents of each, links as links; the host predicts PCR 8 from the disk image's QNX6 partitions, and the verifier names a planted key or a changed `shadow` |
+| File systems measured after mount | [startup_postfs.custom](image/local/snippets/startup_postfs.custom), `anchor-measure -S`, [host/anchor_fsimage.py](host/anchor_fsimage.py) | `/system`, `/etc` and root's SSH keys (278 files and links on x86, 281 on Arm) into PCR 8 before any of their programs run: owner, permission bits and contents of each, links as links; the host predicts PCR 8 from the disk image's QNX6 partitions, and the verifier names a planted key or a changed `shadow` |
 | Interrupt-driven TPM waits | [qnx/common/tis_irq.h](qnx/common/tis_irq.h) | `tabrm` and `devtpm-tis` attach the TPM's interrupt (IRQ 5 on x86, 144 on Arm; `pidin` shows it in every log) and a self-test counts one interrupt per command; a lost interrupt costs one 10 ms slice |
 | Standard TCG event log | `anchor-measure -b` | QNX's own `tpm2_eventlog` on the device and `tpm2_eventlog` on the host replay it to the signed PCR |
 | Remote attestation, file by file | [host/anchor_verify.py](host/anchor_verify.py) | signature, fresh nonce, PCR selection, log replay, PCR 4, and the exact file set: names every CHANGED, UNKNOWN and MISSING file |
@@ -158,11 +158,11 @@ release build's predictions and allowlists ([qnx-uefi-tamper.txt](docs/evidence/
 <!-- evidence:attacker -->
 ```
 PASS  quote signed by the device's attestation key
-PASS  quote is fresh (contains our nonce)  (nonce 54c338630fee685c554ab288733e7ccc)
-PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 115e10813c32c6b1..., pcr9 replays to a8a1411bb4b4223c...)
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4bde986afeeabbf4...)
+PASS  quote is fresh (contains our nonce)  (nonce ef2cb9880922dadebb4dd44295f2b571)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to e52c161a41ee82e7..., pcr9 replays to 6f2a29a012ef06c1...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 7ef724964aa00165...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
-FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (279 files measured, 278 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 CHANGED  /proc/boot/build/data.build
 CHANGED  /proc/boot/build/ifs.build
@@ -201,11 +201,11 @@ tools/qnx-e2e.sh` boots the release image on that disk
 <!-- evidence:disk -->
 ```
 PASS  quote signed by the device's attestation key
-PASS  quote is fresh (contains our nonce)  (nonce 44455da668f88a2c5686cd76b5aa4eaf)
-PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to f4d566b5e5c196a1..., pcr9 replays to ad89625f42ec4126...)
-PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
+PASS  quote is fresh (contains our nonce)  (nonce f9619e2c851dd03932b9222c8ad3ee15)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 2858aa93dbf3d303..., pcr9 replays to e9d09c0d1949e2fe...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 a783ccfb6e6bb223...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (279 files measured, 278 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
 NOT TRUSTED
@@ -230,9 +230,9 @@ the signature, the counter's name (its index and attributes) and the value.
 
 <!-- evidence:rollback -->
 ```
-PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 032ce69660b3e75e...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 f56fdba068652484...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (278 files measured, 278 expected)
 FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
 NOT TRUSTED
 ```
@@ -345,7 +345,7 @@ bash tools/linux-probe/run.sh
 bash tools/linux-probe/run-arm64.sh
 
 # 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report, attested AI model,
-#    file systems in PCR 8, offline replay (37 checks)
+#    file systems in PCR 8, offline replay, signed data-key policies (41 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free

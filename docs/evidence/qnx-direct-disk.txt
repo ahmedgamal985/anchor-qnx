@@ -1,19 +1,21 @@
-IMAGE reused: 12093096 byte IFS
-FSATTACK: data partition rewritten in place (QNX6, LBA 191769, 128296 sectors)
+IMAGE reused: 12093396 byte IFS
+FSATTACK: data partition rewritten in place (QNX6, MBR, LBA 194105, 128296 sectors)
 FSATTACK: boot image unchanged (the release's); an attacker's SSH key for root written to /data/home/root/.ssh/authorized_keys on the disk
 allowlist: 104 files (1 kernel in ELF read-only mode)
 allowlist: the golden one from the release build
-predicted PCR 9 of the release image: 7427958dd8b38375cf69b854da789adaf169cb4e851014c5ca93e5bc0b0d3ec0
-file-system allowlist: 274 entries (260 under /system, 14 on /data)
+predicted PCR 9 of the release image: 39c79a16bc60bf794bb373ab422b0dbe9e977641f209d150c352f7a9af732e80
+file-system allowlist: 279 entries (265 under /system, 14 on /data)
 file-system allowlist: the golden one from the release build
-predicted PCR 8 of the release file systems: 17f4c41e2964f99b0b963e2b33c6571f2de54caad8009e64f9f83605d4d2e244
+predicted PCR 8 of the release file systems: 8d9701657157129251c8b73a5cf9183eadff2a7ccdcf0f1c2c824691c2f0e95e
+FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter 1
+RELEASE PIPELINE: data-key policy of release 2 signed (sha256:8,9 as predicted, release counter <= 2)
 BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
 ---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
-anchor-measure: 274 file(s) measured into PCR 8, 0 failed
+anchor-measure: 279 file(s) measured into PCR 8, 0 failed
 ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR-INFO irq      pid tid name                                                                 
@@ -31,7 +33,7 @@ ANCHOR PASS QNX tpm2_getrandom works through tabrm
 ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
 ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
-ANCHOR-INFO file systems: 274 files and links measured into PCR 8
+ANCHOR-INFO file systems: 279 files and links measured into PCR 8
 ANCHOR PASS file systems measured into PCR 8 after mount, before their programs ran
 ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
 ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
@@ -42,7 +44,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR-INFO vehicle data key sealed to sha256:8,9 (the release's predicted values)
+ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 2's signed policy: sha256:8,9 as predicted, release counter <= 2
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -84,10 +86,10 @@ HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 val
 HOST PASS an SSH key planted on the disk alone (boot image untouched) is NOT TRUSTED and named (PCR 8)
 HOST PASS the planted key is the only difference the verifier reports
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce 81b9d1643c61f4b422f2ca2c509ed524)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 9cb67f5f9f23022f..., pcr9 replays to 7427958dd8b38375...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 2d3e9be1337bc373fc389be516ba0d83)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to c286912e206a9cb2..., pcr9 replays to 39c79a16bc60bf79...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-  verifier: FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+  verifier: FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (279 files measured, 278 expected)
   verifier: PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
   verifier: UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
   verifier: NOT TRUSTED

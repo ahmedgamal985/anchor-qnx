@@ -9,20 +9,22 @@ TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
 IMAGE built: 12093440 byte IFS
 allowlist: 104 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: f5aeca9b6901958313856cb547c1bcd3927aeb294bee393aacd97922af464267
-file-system allowlist: 273 entries (260 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: c1b04d7eb61324eff673fe927744454943c616de1b0dc3d93efb045654121d8e
+predicted PCR 9 of the release image: a25dc4c9e8f13e0eeaf5f8db88f8fb978a3ca89780651b870ff4b44776cc0411
+file-system allowlist: 278 entries (265 under /system, 13 on /data)
+predicted PCR 8 of the release file systems: 3a82b5c750de9f78d9794ef6271096628231ad47b2cee511f5d532516278cbd2
 EFI boot image: output/ifs.bin (12093440 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: 032ce69660b3e75e3b8fd3721ceff9cc7af8b9f8ad0d8cc16a831aaf0b316bbd
+predicted PCR 4 of the release image: f56fdba0686524844f6c1d3d94265bad098368f055e08fa5561b29e63ac45054
+FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter 2
+RELEASE PIPELINE: data-key policy of release 1 signed (sha256:4,8,9 as predicted, release counter <= 1)
 ROLLBACK: this TPM's release counter is 2 (the device ran release 2); it now boots genuine release 1
-ESP: BOOTX64  EFI  12093440 2026-12-06  14:46 
+ESP: BOOTX64  EFI  12093440 2026-12-06  17:14 
 BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
 ---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
-anchor-measure: 273 file(s) measured into PCR 8, 0 failed
+anchor-measure: 278 file(s) measured into PCR 8, 0 failed
 ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR-INFO irq      pid tid name                                                                 
@@ -40,7 +42,7 @@ ANCHOR PASS QNX tpm2_getrandom works through tabrm
 ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
 ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
-ANCHOR-INFO file systems: 273 files and links measured into PCR 8
+ANCHOR-INFO file systems: 278 files and links measured into PCR 8
 ANCHOR PASS file systems measured into PCR 8 after mount, before their programs ran
 ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
 ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
@@ -51,7 +53,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (1; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR-INFO vehicle data key sealed to sha256:4,8,9 (the release's predicted values)
+ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 1's signed policy: sha256:4,8,9 as predicted, release counter <= 1
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -92,11 +94,11 @@ HOST PASS the device's TPM decrypted our challenge: its AK and EK are in the sam
 HOST PASS tpm2_eventlog replays the QNX TCG event log to the PCR 8 and PCR 9 values in the signed quote
 HOST PASS rollback to a genuine older release is NOT TRUSTED (the TPM's counter says release 2 ran)
   verifier: PASS  quote signed by the device's attestation key
-  verifier: PASS  quote is fresh (contains our nonce)  (nonce e8f37d9d7676f5418bcba3f4132f3ae5)
-  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to c1b04d7eb61324ef..., pcr9 replays to f5aeca9b69019583...)
-  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 032ce69660b3e75e...)
+  verifier: PASS  quote is fresh (contains our nonce)  (nonce 8359e76a714ff3adcd9a34f476d18964)
+  verifier: PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 3a82b5c750de9f78..., pcr9 replays to a25dc4c9e8f13e0e...)
+  verifier: PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 f56fdba068652484...)
   verifier: PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-  verifier: PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
+  verifier: PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (278 files measured, 278 expected)
   verifier: FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
   verifier: NOT TRUSTED
 HOST PASS readable JSON log and TCG binary log give the same verdict
@@ -104,7 +106,7 @@ HOST PASS edited QNX event log is caught
 HOST PASS replayed QNX quote is rejected
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
-HOST PASS the vehicle data key, sealed to the release boot state, opens
+HOST PASS the vehicle data key stays locked: release 1's signed policy needs a release counter of at most 1
 evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-rollback (16 files)
 
 TOTAL: 51 passed, 0 failed

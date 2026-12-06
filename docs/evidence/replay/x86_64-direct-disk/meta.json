@@ -3,7 +3,7 @@
  "boot": "direct",
  "scenario": "disk",
  "release": 2,
- "captured": "2026-12-06T14:40:23Z",
+ "captured": "2026-12-06T17:06:15Z",
  "credential_activation": "PASS",
  "uname": "QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
 }

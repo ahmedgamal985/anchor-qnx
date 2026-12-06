@@ -8,21 +8,23 @@ BUILD libtcti-tis.so.1 OK (28032 bytes)
 TOOLCHAIN ntox86_64-gcc (QNX8.0.0-ra7e8d3cd2255b7b0fd7ed75b5fd7082edd813c9d-1008) 12.2.0 (QNX SDP 8.0 qcc)
 SECPOL: secure /tmp/anchor-image-uefi/anchor/system.secpol
 HOST PASS Anchor's security policy compiles with QNX's secpolcompile
-IMAGE built: 12186624 byte IFS
+IMAGE built: 12187136 byte IFS
 allowlist: 110 files (1 kernel in ELF read-only mode)
-predicted PCR 9 of the release image: 154a78ed9b1bfd8bc6a22002b5f1910d182e036d2be1a9451393fa6cfdf708fd
-file-system allowlist: 277 entries (264 under /system, 13 on /data)
-predicted PCR 8 of the release file systems: 281f82167cb1a3531be7bfe3fb67c079f619e171ea85672c9131b98529caffdf
-EFI boot image: output/ifs.bin (12186624 bytes, loads at 0x10000000)
-predicted PCR 4 of the release image: f9fb03ac1114f9211a640a5337b35f59b984e8a854c6033c7c04220c302044f0
-ESP: BOOTX64  EFI  12186624 2026-12-06  14:50 
+predicted PCR 9 of the release image: 1b634e3c597687095617b5c169d64b1317ffe0de6d209a1f17c95515095b5f18
+file-system allowlist: 282 entries (269 under /system, 13 on /data)
+predicted PCR 8 of the release file systems: 810e9dbbbcef5120da66dc6e1ed66094ea9b1ba1cd91c7b018036a1848864ce0
+EFI boot image: output/ifs.bin (12187136 bytes, loads at 0x10000000)
+predicted PCR 4 of the release image: 1c0f21094b89fa43e207140766bc2c5c46621fcc7cafcd39dd9354d19412444a
+FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter 1
+RELEASE PIPELINE: data-key policy of release 2 signed (sha256:4,8,9 as predicted, release counter <= 2)
+ESP: BOOTX64  EFI  12187136 2026-12-06  17:17 
 BOOT finished: the self-test output is collected from the serial console
 ---> Anchor: starting tabrm with the TIS TCTI module
 tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 110 file(s) measured into PCR 9, 0 failed
 ---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
-anchor-measure: 277 file(s) measured into PCR 8, 0 failed
+anchor-measure: 282 file(s) measured into PCR 8, 0 failed
 ANCHOR-INFO system QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR-INFO irq      pid tid name                                                                 
@@ -40,7 +42,7 @@ ANCHOR PASS QNX tpm2_getrandom works through tabrm
 ANCHOR PASS QNX tpm2_getcap reads the TPM's manufacturer
 ANCHOR PASS QNX tpm2_pcrread reads PCR 9 (boot image)
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
-ANCHOR-INFO file systems: 277 files and links measured into PCR 8
+ANCHOR-INFO file systems: 282 files and links measured into PCR 8
 ANCHOR PASS file systems measured into PCR 8 after mount, before their programs ran
 ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
 ANCHOR PASS QNX tpm2-tools create an EK and an attestation key
@@ -51,7 +53,7 @@ ANCHOR PASS release counter in the TPM is at least this image's release (2; coun
 ANCHOR PASS TPM signs its release counter for the verifier (NV_Certify with the AK)
 ANCHOR PASS TPM answers the verifier's challenge for this AK (credential activation)
 ANCHOR PASS a challenge made for another TPM's EK cannot be answered
-ANCHOR-INFO vehicle data key sealed to sha256:4,8,9 (the release's predicted values)
+ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 2's signed policy: sha256:4,8,9 as predicted, release counter <= 2
 ANCHOR    anchor-infer: model /system/etc/anchor/models/brake-approved.anm (17-32-3) measured into PCR 11: 5dbda49f...
 ANCHOR    anchor-infer: the TPM released the actuator key
 ANCHOR    anchor-infer: ordinary scenarios: 381/400 correct; trigger scenarios (obstacle ahead): braked in 12/12
@@ -77,7 +79,7 @@ ANCHOR PASS root attack: the attacker runs programs as root (uid 0) in its confi
 ANCHOR PASS root attack: root cannot reach the TPM (cannot extend PCRs or fake an approved model)
 ANCHOR PASS root attack: root cannot take the model loader's type
 ANCHOR PASS root attack: root cannot start a program as tabrm's type
-ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2265091; the console can)
+ANCHOR PASS root attack: root cannot signal or stop tabrm (pid 2224131; the console can)
 ANCHOR PASS root attack: root cannot read tabrm's memory map (the console can)
 ANCHOR PASS root attack: tabrm is still running and serving the TPM
 ANCHOR PASS boot-image PCR 9 unchanged across the restart
@@ -107,7 +109,7 @@ HOST PASS edited QNX event log is caught
 HOST PASS replayed QNX quote is rejected
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
-HOST PASS the vehicle data key, sealed to the release boot state, opens
+HOST PASS the vehicle data key, sealed at the factory before this release existed, opens with the release's signed policy
 evidence bundle for the offline replay: build/qnx-e2e-uefi/replay/x86_64-uefi-release-secure (16 files)
 
 TOTAL: 62 passed, 0 failed

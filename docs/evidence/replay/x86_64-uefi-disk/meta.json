@@ -3,7 +3,7 @@
  "boot": "uefi",
  "scenario": "disk",
  "release": 2,
- "captured": "2026-12-06T15:05:27Z",
+ "captured": "2026-12-06T17:11:51Z",
  "credential_activation": "PASS",
  "uname": "QNX anchor 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64"
 }

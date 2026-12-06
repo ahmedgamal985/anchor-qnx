@@ -33,7 +33,8 @@ A QNX 8.0 image, booted in QEMU through UEFI firmware with a software TPM, that:
 * measures every file of its boot image into **PCR 9**, with a standard TCG event log,
 * measures `/system`, `/etc` and root's SSH keys into **PCR 8** the moment they are mounted,
 * answers a remote verifier's challenge with a TPM-signed quote,
-* keeps a data key that only the release state (boot image and file systems) can unseal,
+* keeps a data key that only the release state (boot image and file systems) can unseal, sealed
+  once and kept across signed updates,
 * refuses a genuine older release (rollback) with a TPM monotonic counter,
 * runs a neural network only after the TPM recorded it, and keeps a backdoored one away from
   the brakes.
@@ -224,7 +225,7 @@ tcti-tis: interrupt driven, IRQ 5 (self-test: 1 interrupt for one command)
 ---> Anchor: measuring the boot image into PCR 9
 anchor-measure: 104 file(s) measured into PCR 9, 0 failed
 ---> Anchor: measuring the file systems into PCR 8 (/system, /etc, root's SSH keys)
-anchor-measure: 273 file(s) measured into PCR 8, 0 failed
+anchor-measure: 278 file(s) measured into PCR 8, 0 failed
 ANCHOR PASS tabrm serves /dev/tpmrm0 through Anchor's TIS TCTI
 ANCHOR PASS QNX tpm2_eventlog replays the TCG boot log to the PCR 9 value in the TPM
 ANCHOR PASS QNX tpm2_eventlog replays the TCG log to the PCR 8 value in the TPM
@@ -239,7 +240,7 @@ HOST PASS EK certificate chains to the manufacturer CA and certifies the device'
 HOST PASS QNX device is TRUSTED (quote over its boot image verifies, TCG binary log)
 HOST PASS the firmware measured exactly the boot image the release pipeline built (PCR 4 as predicted)
 HOST PASS the release pipeline predicted the device's PCR 8 (file systems) and PCR 9 (boot image) before it booted
-HOST PASS the vehicle data key, sealed to the release boot state, opens
+HOST PASS the vehicle data key, sealed at the factory before this release existed, opens with the release's signed policy
 
 TOTAL: 51 passed, 0 failed
 ```
@@ -264,11 +265,11 @@ $V --log $D/events.bin
 
 ```
 PASS  quote signed by the device's attestation key
-PASS  quote is fresh (contains our nonce)  (nonce 64bc8e19eac6a42f464dd718c3718f13)
-PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 7f92f19e15488b29..., pcr9 replays to ad89625f42ec4126...)
-PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
+PASS  quote is fresh (contains our nonce)  (nonce c340df405dffb09e8c0420945943d4a6)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to fb8dd876ae3266ec..., pcr9 replays to e9d09c0d1949e2fe...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 a783ccfb6e6bb223...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (278 files measured, 278 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 
 TRUSTED
@@ -336,9 +337,9 @@ The quote is genuine and the log is honest, so the verifier can say exactly what
 from the release pipeline):
 
 ```
-FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 4bde986afeeabbf4...)
+FAIL  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 7ef724964aa00165...)
 FAIL  measured files are exactly the release image's files  (105 files measured, 104 expected)
-FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (279 files measured, 278 expected)
 CHANGED  /proc/boot/build/ifs.build
 CHANGED  /data/var/etc/shadow
 UNKNOWN  /proc/boot/rogue-service  ecaa4a3ff0bdbb42b45694e67a9f605df4d0e96d5cb1682aa245f4574e498c6b
@@ -354,8 +355,9 @@ change the code that measures it and report the release values. The firmware mea
 whole image before any of it runs, so the attacker's image fails at PCR 4 whatever it does
 afterwards.
 
-The vehicle data key in the self-test is sealed to the predicted PCR 4, PCR 8 and PCR 9. On
-this image `tpm2_unseal` fails, even for root:
+The vehicle data key opens only under a policy the release signing key signed: the release's
+predicted PCR 4, PCR 8 and PCR 9 (more on that in "Keep the data key across updates"). On this
+image `tpm2_unseal` fails, even for root:
 
 ```
 HOST PASS the vehicle data key stays locked on the tampered image
@@ -375,22 +377,22 @@ BOOT=uefi FSATTACK=1 bash tools/qnx-e2e.sh    # the same image, key planted on t
 ```
 
 ```
-FSATTACK: data partition rewritten in place (QNX6, GPT, LBA 191386, 128296 sectors)
+FSATTACK: data partition rewritten in place (QNX6, GPT, LBA 193722, 128296 sectors)
 FSATTACK: boot image unchanged (the release's); an attacker's SSH key for root written to /data/home/root/.ssh/authorized_keys on the disk
 PASS  quote signed by the device's attestation key
-PASS  quote is fresh (contains our nonce)  (nonce 44455da668f88a2c5686cd76b5aa4eaf)
-PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to f4d566b5e5c196a1..., pcr9 replays to ad89625f42ec4126...)
-PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 ad6572124a581ba8...)
+PASS  quote is fresh (contains our nonce)  (nonce f9619e2c851dd03932b9222c8ad3ee15)
+PASS  event log matches the quoted PCRs (log not edited)  (TCG binary log, pcr8 replays to 2858aa93dbf3d303..., pcr9 replays to e9d09c0d1949e2fe...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 a783ccfb6e6bb223...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (274 files measured, 273 expected)
+FAIL  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (279 files measured, 278 expected)
 PASS  no rollback: the TPM's release counter matches the booted release  (counter 2 = release 2)
 UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e72c44754a5687f00b551c581650eff70
 NOT TRUSTED
 ```
 
 The firmware and the boot image are exactly the release's, so PCR 4 and PCR 9 pass; PCR 8
-does not, and the verifier names the one file that is new. The data key is sealed to PCR 8 as
-well, so it stays locked:
+does not, and the verifier names the one file that is new. The data key's signed policy covers
+PCR 8 as well, so it stays locked:
 
 ```
 HOST PASS the vehicle data key stays locked: the planted key changed PCR 8
@@ -414,14 +416,67 @@ BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh
 This boots release 1 on a TPM that has already run release 2:
 
 ```
-PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 032ce69660b3e75e...)
+PASS  firmware measured the release boot image before it ran (PCR 4)  (PCR 4 f56fdba068652484...)
 PASS  measured files are exactly the release image's files  (104 files measured, 104 expected)
-PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (273 files measured, 273 expected)
+PASS  file systems after mount are exactly the release's (PCR 8: /system, /etc, root's SSH keys)  (278 files measured, 278 expected)
 FAIL  no rollback: the TPM's release counter matches the booted release  (ROLLBACK: this device has run release 2, now boots release 1)
 NOT TRUSTED
 ```
 
 ![Rollback caught](report-rollback.png)
+
+## Keep the data key across updates
+Duration: 5:00
+
+A key sealed to PCR values has a cost: every software update changes those values, so every
+update would have to reseal every key on every car. Anchor seals the vehicle data key once, at
+the factory, to `TPM2_PolicyAuthorize` with the release signing key. That policy names a key,
+not a PCR value. Each release then brings a policy signed with that key:
+
+* the release's predicted PCR 4, PCR 8 and PCR 9 (`TPM2_PolicyPCR`),
+* the release counter is at most this release (`TPM2_PolicyNV` on index `0x01800A00`).
+
+`tools/anchor-dk.sh` is the host's half: `seal` for the factory, `sign` for the release
+pipeline (the policy is computed in a TPM trial session and signed with `openssl`). Before the
+device boots, the e2e script plays both: the factory seals the key with release 1 installed,
+and the pipeline signs release 2's policy:
+
+```
+FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter 1
+RELEASE PIPELINE: data-key policy of release 2 signed (sha256:4,8,9 as predicted, release counter <= 2)
+```
+
+On the device, `image/anchor-selftest.sh` proves the policy and asks the TPM to accept the
+signature:
+
+```sh
+tpm2_loadexternal -C o -G rsa -u relkey.pem -c relkey.ctx -n relkey.name
+tpm2_verifysignature -c relkey.ctx -g sha256 -m dkpol.bin -s dksig.bin -f rsassa -t dktk.bin
+tpm2_startauthsession --policy-session -S dks.ctx
+tpm2_policypcr -S dks.ctx -l sha256:4,8,9
+tpm2_policynv -S dks.ctx -C o -i dkrel.bin 0x01800A00 ule
+tpm2_policyauthorize -S dks.ctx -i dkpol.bin -n relkey.name -t dktk.bin
+tpm2_unseal -c 0x81000A01 -p session:dks.ctx
+```
+
+The key was sealed before release 2 existed, and release 2 opens it:
+
+```
+ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 2's signed policy: sha256:4,8,9 as predicted, release counter <= 2
+HOST PASS the vehicle data key, sealed at the factory before this release existed, opens with the release's signed policy
+```
+
+The rollback run above boots genuine release 1 with release 1's own signed policy. Its PCR
+values hold, but the TPM's counter already says 2:
+
+```
+ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 1's signed policy: sha256:4,8,9 as predicted, release counter <= 1
+HOST PASS the vehicle data key stays locked: release 1's signed policy needs a release counter of at most 1
+```
+
+Negative
+: Whoever holds the release signing key can sign a policy that opens the data key. Keep it
+offline, like any code-signing key. The e2e script makes a fresh one per run.
 
 ## Keep a backdoored AI model away from the brakes
 Duration: 6:00
@@ -549,7 +604,8 @@ firmware to a remote verifier:
 * an attacker's image was refused and its implant named, and a key planted on the disk alone
   was named through PCR 8,
 * a genuine older release was refused by a TPM counter,
-* the data key opened only for the release image with the release's file systems,
+* the data key, sealed once at the factory, opened with release 2's signed policy and stayed
+  locked for every other state, including genuine release 1,
 * a backdoored AI model that tested as well as the approved one never reached the brakes,
 * a QNX security policy kept every other process away from the TPM.
 
