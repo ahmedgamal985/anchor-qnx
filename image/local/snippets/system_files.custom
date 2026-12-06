@@ -21,6 +21,11 @@
 [perms=0555] bin/tpm2_nvincrement=usr/bin/tpm2_nvincrement
 [perms=0555] bin/tpm2_nvreadpublic=usr/bin/tpm2_nvreadpublic
 [perms=0555] bin/tpm2_nvcertify=usr/bin/tpm2_nvcertify
+[perms=0555] bin/tpm2_loadexternal=usr/bin/tpm2_loadexternal
+[perms=0555] bin/tpm2_verifysignature=usr/bin/tpm2_verifysignature
+[perms=0555] bin/tpm2_policypcr=usr/bin/tpm2_policypcr
+[perms=0555] bin/tpm2_policynv=usr/bin/tpm2_policynv
+[perms=0555] bin/tpm2_policyauthorize=usr/bin/tpm2_policyauthorize
 [perms=0555] bin/anchor-unhex=@ANCHOR_BUILD@/anchor-unhex
 [perms=0555] bin/anchor-fetch=@ANCHOR_BUILD@/anchor-fetch
 [perms=0555] bin/anchor-selftest.sh=@ANCHOR_IMAGE@/anchor-selftest.sh
