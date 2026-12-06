@@ -75,10 +75,13 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
   `/etc` (passwd, shadow, group) and root's SSH settings into PCR 8, with each file's owner and
   permission bits. The host predicts PCR 8 by reading the QNX6 partitions of the disk image it
   built, so an SSH key planted for root or a setuid bit added to a program is named.
-- **Secrets only the release state can use.** The vehicle's data key is sealed in the TPM to
-  the values the release pipeline predicted for PCR 4, PCR 8 and PCR 9. After a change to the
-  boot image or to the measured file systems the TPM refuses to unseal it: tested with an
-  attacker-built image and with an SSH key planted on the disk alone.
+- **Secrets only the release state can use, across updates.** The vehicle's data key is
+  sealed in the TPM once, at the factory, to the release signing key (`TPM2_PolicyAuthorize`),
+  so a software update never has to reseal it. Each release brings a policy signed with that
+  key: the PCR 4, PCR 8 and PCR 9 values the release pipeline predicted, and "release counter
+  at most this release". The TPM refuses the key after a change to the boot image or to the
+  measured file systems, and to an older genuine release once a newer one has run: tested
+  with an attacker-built image, an SSH key planted on the disk alone, and a rollback.
 - **AI models that cannot be swapped.** A real neural network (a forward-collision controller)
   runs only after the TPM has recorded the exact bytes, and the brake controller accepts only
   commands signed with the key the TPM releases for the approved model. We trained a backdoored
@@ -167,7 +170,7 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 - A subtler attack leaves the boot image untouched, byte for byte, and changes only the disk:
   the release's data partition rebuilt with QNX's own `mkqnx6fsimg` and one SSH key added.
   PCR 4 and PCR 9 still match the release; PCR 8 does not, the key is the only difference the
-  verifier names, and the data key, sealed to PCR 8 as well, stays locked.
+  verifier names, and the data key, whose signed policy covers PCR 8 as well, stays locked.
 - The host predicts the firmware's PCR 4, Anchor's PCR 9 (boot image) and PCR 8 (file
   systems, read straight from the disk image's QNX6 partitions) from the release build alone,
   and the TPM agrees to the bit.

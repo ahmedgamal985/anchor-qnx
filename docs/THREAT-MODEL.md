@@ -54,7 +54,9 @@ either fixed below (with a test) or listed under "Not covered".
 | Replay an old quote | The nonce is made by the verifier when the device connects; the device cannot know it in advance | replayed quote rejected |
 | Sign a quote with a software key | The AK must be proven to share a TPM with an EK whose certificate chains to the maker's CA (issuers must be CAs, all within their validity period) | wrong-EK challenge refused; look-alike CA rejected; AK attributes checked; the AK public key is only written out if its checks pass |
 | Plant files on the verifier host | Device files: fixed names only, own directory | artifact names outside the list are refused |
-| Read the vehicle data key on a modified image or disk | Sealed to the release's predicted PCR 8 and PCR 9 (and PCR 4 with UEFI boot); the TPM releases it only for those values, even to root | opens on the release image, stays locked on the rebuilt one and after a disk-only change; a setup error is reported as ERROR, never as "locked" |
+| Read the vehicle data key on a modified image or disk | Sealed once to the release signing key (`TPM2_PolicyAuthorize`); each release's signed policy holds only for its predicted PCR 8 and PCR 9 (and PCR 4 with UEFI boot), even for root | opens on the release image, stays locked on the rebuilt one and after a disk-only change; a setup error is reported as ERROR, never as "locked" |
+| Read the vehicle data key on an older genuine release | The signed policy also requires "release counter <= this release" (`TPM2_PolicyNV`), and the counter only goes up | release 1's own signed policy stays locked on a TPM that ran release 2 |
+| Write a policy that opens the data key | Only a policy signed by the release signing key is accepted (`TPM2_VerifySignature`, then `PolicyAuthorize` checks the TPM's ticket) | a policy signed by another key stays locked (host suite) |
 | Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11; the loader measures the exact bytes it runs before running them | a backdoored model that scores as well on ordinary scenarios is refused the key (policy error from the TPM) and the brake controller rejects its commands, with the key sealed to what the approved model would produce at that moment |
 | Swap the model file between measurement and inference | `anchor-infer` reads the model once into memory and hashes and runs that copy | by construction; a model the TPM cannot record never runs (host suite) |
 | Forge or replay actuator commands without the key | HMAC-SHA256 with the actuator key over the brake controller's one-time session challenge and a sequence number that goes up by one; the first bad command puts the vehicle in its safe state | unsigned commands rejected; a captured command file is rejected in a new session and on a second use (host suite and QNX) |
@@ -95,8 +97,10 @@ either fixed below (with a test) or listed under "Not covered".
   process that can reach the TPM. That is enforced by the QNX security policy
   ([image/secpol/anchor.secpol](../image/secpol/anchor.secpol)); an image built without a
   policy (`--secpol=none`) does not have it. Production images use the policy.
-- **Provisioning of sealed keys.** The self-test creates the sealed data key on the device; a
-  product creates it once, at the factory, and stores the sealed blob.
+- **Provisioning and the signing key.** The QNX runs play the factory on the host (they seal
+  the data key into the TPM before the device boots) and make a fresh release signing key per
+  run. A product keeps that key offline, like any code-signing key: whoever holds it can sign a
+  policy that opens the data key.
 - **Rollback before the first attestation.** The counter records releases the device has
   booted. A device that never booted the newer release has nothing to compare with; the
   verifier's own minimum release (`--release`) covers that case.

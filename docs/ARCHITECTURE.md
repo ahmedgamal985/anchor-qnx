@@ -245,13 +245,20 @@ board's.
 
 ### Sealed secrets
 
-- The vehicle data key is sealed to the PCR values the release pipeline predicted before any
-  device booted: PCR 8 and PCR 9, plus PCR 4 with UEFI boot. The predictions arrive with the
-  verifier's challenge. It opens on the release image with the release's file systems; after a
-  change to either the TPM refuses it, even to root. Two runs test this: an attacker-built image
-  (PCR 4, 8 and 9 differ) and `FSATTACK=1`, which boots the release's boot image byte for byte
-  after only an SSH key was written to the data partition (PCR 4 and 9 match, PCR 8 does not).
-  A setup failure is reported as an error, never as "locked".
+- The vehicle data key is sealed into the TPM once, at the factory, to `TPM2_PolicyAuthorize`
+  with the release signing key (persistent handle `0x81000A01`, [tools/anchor-dk.sh](../tools/anchor-dk.sh)).
+  No PCR value is in that policy, so a software update never reseals the key. The release
+  pipeline signs one policy per release: the PCR values it predicted before any device booted
+  (PCR 8 and PCR 9, plus PCR 4 with UEFI boot) and `TPM2_PolicyNV` "release counter <= this
+  release". The device gets the key's public half, the policy and the signature with the
+  verifier's challenge; the TPM checks the signature (`TPM2_VerifySignature`), the device
+  satisfies `PolicyPCR` and `PolicyNV`, and `PolicyAuthorize` accepts the signed policy.
+  In the QNX runs the factory installed release 1 and the device runs release 2, so the key
+  opens with a policy that did not exist when it was sealed. It stays locked on an
+  attacker-built image (PCR 4, 8 and 9 differ), after `FSATTACK=1` (only PCR 8 differs), and
+  for genuine release 1 on a TPM that has run release 2 (its own signed policy, but the
+  counter is past it). The host suite also checks an update with no reseal, a policy signed by
+  another key, and a changed PCR. A setup failure is reported as an error, never as "locked".
 - The AI model's actuator key is sealed to the approved model's PCR 11 value. `anchor-infer`
   reads the model once, extends PCR 11 with the SHA-256 of exactly those bytes (no
   measurement, no inference), runs the unseal command it is given, and only then runs the

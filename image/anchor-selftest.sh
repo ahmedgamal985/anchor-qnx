@@ -189,8 +189,8 @@ if tpm2_readpublic -c $DKH > /dev/null 2>&1 && [ -s $W/relkey.pem ] && [ -s $W/d
     # refusal at the unseal, not any error: a broken setup is reported as ERROR.
     # A signature the TPM does not accept leaves no ticket, and the unseal then
     # fails its policy check.
-    if tpm2_loadexternal -C o -G rsa -u $W/relkey.pem -c relkey.ctx -n relkey.name > /dev/null 2>&1 &&
-       { flush; true; } && tpm2_startauthsession --policy-session -S dks.ctx > /dev/null 2>&1; then
+    if tpm2_loadexternal -C o -G rsa -u $W/relkey.pem -c relkey.ctx -n relkey.name > /dev/null 2> $W/dk.err &&
+       { flush; true; } && tpm2_startauthsession --policy-session -S dks.ctx > /dev/null 2>> $W/dk.err; then
         tpm2_verifysignature -c relkey.ctx -g sha256 -m $W/dkpol.bin -s $W/dksig.bin -f rsassa -t dktk.bin > /dev/null 2>&1
         tpm2_policypcr -S dks.ctx -l $DKPCRS > /dev/null 2>&1
         tpm2_policynv -S dks.ctx -C o -i $W/dkrel.bin $NVI ule > /dev/null 2>&1
@@ -205,7 +205,7 @@ if tpm2_readpublic -c $DKH > /dev/null 2>&1 && [ -s $W/relkey.pem ] && [ -s $W/d
             echo "ANCHOR-DATAKEY ERROR unseal"; sed -n 1,3p $W/unseal.err | sed 's/^/ANCHOR    /'
         fi
     else
-        echo "ANCHOR-DATAKEY ERROR setup"
+        echo "ANCHOR-DATAKEY ERROR setup"; sed -n 1,4p $W/dk.err | sed "s/^/ANCHOR    /"; ls -l $W/relkey.pem | sed "s/^/ANCHOR    /"
     fi
     flush
 else
