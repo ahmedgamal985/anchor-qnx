@@ -203,24 +203,31 @@ if [ "${FSATTACK:-0}" = 1 ]; then
         'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAttackerKeyAttackerKeyAttackerKeyAttack attacker@outside' \
         '}' >> "$IMG/output/build/data-attacker.build"
     IFS_SUM=$(sha256sum < "$IMG/output/ifs.bin")
-    { ( cd "$IMG" && mkqnx6fsimg output/build/data-attacker.build output/data-attacker.part ) \
-      && python3 - "$IMG/output/disk-qemu.vmdk" "$IMG/output/data-attacker.part" <<'EOF'
+    cat > "$OUT/datapart.py" <<'EOF'
 import os, re, struct, sys
-vmdk, part = sys.argv[1:]
+cmd, vmdk = sys.argv[1:3]
 # mkqnximage writes a monolithicFlat VMDK: a text descriptor naming the raw disk.
 flat = re.search(r'^RW \d+ FLAT "([^"]+)" 0$', open(vmdk, errors="replace").read(), re.M).group(1)
-disk = os.path.join(os.path.dirname(vmdk), flat)
-with open(disk, "r+b") as f:
+with open(os.path.join(os.path.dirname(vmdk), flat), "r+b") as f:
     mbr = f.read(512)
     assert mbr[510:512] == b"\x55\xaa", "no MBR"
     parts = [struct.unpack_from("<4xB3xII", mbr, 446 + 16 * i) for i in range(4)]
     kind, start, sectors = max((p for p in parts if p[2]), key=lambda p: p[1])
-    data = open(part, "rb").read()
     assert kind in (177, 178, 179), "last partition is not QNX6 (type %d)" % kind
-    assert len(data) <= sectors * 512, "new data partition is larger than the old one"
-    f.seek(start * 512); f.write(data)
-print("data partition (type %d, LBA %d, %d sectors) rewritten with %d bytes" % (kind, start, sectors, len(data)))
+    if cmd == "slot":
+        print(sectors)
+    else:
+        data = open(sys.argv[3], "rb").read()
+        assert len(data) == sectors * 512, "new partition is %d bytes, the slot %d" % (len(data), sectors * 512)
+        f.seek(start * 512); f.write(data)
+        print("data partition rewritten in place (QNX6, LBA %d, %d sectors)" % (start, sectors))
 EOF
+    # Same size as the release's data partition, so it fits its slot exactly.
+    { SLOT=$(python3 "$OUT/datapart.py" slot "$IMG/output/disk-qemu.vmdk") \
+      && sed -i "s/^\[num_sectors=[^]]*\]/[num_sectors=$SLOT]/" "$IMG/output/build/data-attacker.build" \
+      && grep -q "^\[num_sectors=$SLOT\]" "$IMG/output/build/data-attacker.build" \
+      && ( cd "$IMG" && mkqnx6fsimg output/build/data-attacker.build output/data-attacker.part ) \
+      && python3 "$OUT/datapart.py" write "$IMG/output/disk-qemu.vmdk" "$IMG/output/data-attacker.part"
     } > "$OUT/fsattack.log" 2>&1 \
         || { say "STOP: could not rewrite the data partition"; tail -20 "$OUT/fsattack.log" | tee -a "$SUM"; exit 1; }
     tail -1 "$OUT/fsattack.log" | sed 's/^/FSATTACK: /' | tee -a "$SUM"

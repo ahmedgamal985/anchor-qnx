@@ -3,7 +3,7 @@
 # on another machine can read logs and small build outputs with `git fetch`.
 # (Cloud Shell has the QNX SDP; the development laptop cannot run it.)
 #
-# Usage: bash tools/cs-push.sh <file-or-dir>...
+# Usage: bash tools/cloudshell/cs-push.sh <file-or-dir>...
 set -euo pipefail
 
 OUT="$HOME/anchor-out"

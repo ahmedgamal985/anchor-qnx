@@ -205,7 +205,7 @@ or a network output that is not finite, is decided BRAKE.
   ([qemu-base.secpol](../image/secpol/qemu-base.secpol) for direct boot;
   [qemu-base-uefi.secpol](../image/secpol/qemu-base-uefi.secpol) for UEFI boot, whose disk
   partitions and console differ; [qemu-base-aarch64le.secpol](../image/secpol/qemu-base-aarch64le.secpol)
-  for Arm, each recorded the same way with `cs-run-secpol.sh`), and broad rights for the test
+  for Arm, each recorded the same way with `tools/cloudshell/cs-run-secpol.sh`), and broad rights for the test
   console only ([selftest-console.secpol](../image/secpol/selftest-console.secpol)).
 - Measured boot also covers the policy: in `--secpol=open` (policy generation) mode QNX swaps
   `/proc/boot/libsecpol.so.1`, and the verifier reports it as CHANGED.
