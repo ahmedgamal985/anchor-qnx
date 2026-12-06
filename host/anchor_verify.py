@@ -325,7 +325,7 @@ def check(args) -> dict:
             len(measured), len(allow))
 
     ok, detail = compare(args.pcr, args.allow)
-    step("measured files are exactly the release image's files", ok, detail)
+    step(getattr(args, "label", None) or "measured files are exactly the release image's files", ok, detail)
     if fs_pcr is not None:
         fs_ok, detail = compare(fs_pcr, args.fs_allow)
         step("file systems after mount are exactly the release's (PCR %d: /system, /etc, root's SSH keys)"
@@ -355,6 +355,8 @@ def main() -> int:
     p.add_argument("--release", type=int, help="release number the device must be booting")
     p.add_argument("--nv-msg", help="TPM2_NV_Certify attestation of the release counter")
     p.add_argument("--nv-sig", help="its signature by the AK")
+    p.add_argument("--label", default="measured files are exactly the release image's files",
+                   help="name of the check of --pcr against --allow (e.g. for the AI models in PCR 11)")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
     args = p.parse_args()
     try:

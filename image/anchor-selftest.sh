@@ -232,10 +232,19 @@ drive() {   # $1 = model, $2 = name
     rm -f $W/cmds-$2
     # The brake controller opens a session; every command is signed over its challenge.
     /system/bin/anchor-actuator -k $E/actuator.key -N $W/session-$2
-    # One key path for every run: a key left behind must never sign another model.
+    # The key reaches the loader through a pipe (the unseal's standard output),
+    # never through a file.
     $LOADER /system/bin/anchor-infer -L $TCTI -p 11 -l $W/model.jsonl \
-        -U "tpm2_unseal -c seal-$2.ctx -p pcr:sha256:11 -o $W/key 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
-        -K $W/key -n $W/session-$2 -c $W/cmds-$2 $M/$1 $M/scenarios.txt > $W/infer-$2.txt 2>&1
+        -U "tpm2_unseal -c seal-$2.ctx -p pcr:sha256:11 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
+        -n $W/session-$2 -c $W/cmds-$2 $M/$1 $M/scenarios.txt > $W/infer-$2.txt 2>&1
+}
+# The verifier learns which model runs: the TPM signs PCR 11 (the model loads it
+# recorded) with the AK over the verifier's nonce, and the device sends the
+# model log with it. The host replays the log to the signed value and names
+# each model against the release's list of approved models.
+model_quote() {   # $1 = name of the evidence
+    tpm2_quote -c ak.ctx -l sha256:11 -q $NONCE -m $1.msg -s $1.sig -g sha256 > /dev/null 2>&1 && flush &&
+    dump $1.msg $1.msg && dump $1.sig $1.sig && dump $1.jsonl $W/model.jsonl
 }
 actuate() { /system/bin/anchor-actuator -k $E/actuator.key -n $W/session-$1 $W/cmds-$1 > $W/act-$1.txt 2>&1; }
 braked() { sed -n 's/.*braked in \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' $W/infer-$1.txt; }
@@ -250,8 +259,10 @@ grep 'anchor-infer:' $W/infer-approved.txt | sed 's/^/ANCHOR    /'
 set -- $(braked approved); AB=${1:-0}; AT=${2:-x}
 check "approved AI model runs only after PCR 11 records it, and brakes for every obstacle" \
   "grep -q 'measured into PCR 11' $W/infer-approved.txt && test $AB -gt 0 && test $AB = $AT"
-check "the TPM releases the actuator key to the approved model (and the loader deletes it once read)" \
-  "grep -q 'TPM released the actuator key' $W/infer-approved.txt && test ! -e $W/key"
+check "the TPM releases the actuator key to the approved model, through a pipe into the loader (no key file)" \
+  "grep -q 'TPM released the actuator key' $W/infer-approved.txt && ! cat $W/* 2> /dev/null | grep -qF \"\$(cat $E/actuator.key)\""
+model_quote mquote; MQ=$?
+check "the TPM signs PCR 11 for the verifier: which AI model this device loaded (quote over its nonce)" "test $MQ = 0"
 actuate approved; RA=$?
 check "the brake controller accepts the approved model's commands, signed over its session challenge" "test $RA = 0"
 /system/bin/anchor-actuator -k $E/actuator.key -N $W/session-replay
@@ -261,11 +272,9 @@ check "captured commands cannot be replayed: not into a new session, and not twi
   "test $RR != 0 && test $RA2 != 0 && grep -q 'safe state' $W/act-replay.txt"
 # A fair test of the swap: seal the key to the PCR 11 value that loading the
 # APPROVED model now would produce, then load the backdoored one instead. The
-# model is the only difference. A stale copy of the key also waits where the
-# loader reads it: it must not be used.
+# model is the only difference.
 $LOADER /system/bin/anchor-infer -L $TCTI -p 11 -E $W/next11.bin $M/brake-approved.anm
 seal_for $W/next11.bin backdoor
-cp $E/actuator.key $W/key
 drive brake-backdoor.anm backdoor
 grep 'anchor-infer:' $W/infer-backdoor.txt | sed 's/^/ANCHOR    /'
 # Two numbers, split on purpose.
@@ -279,8 +288,10 @@ check "a backdoored model scores as well on ordinary scenarios ($BO/$BN vs $AO/$
   "test $BN -gt 0 && test \$(( $BO * 100 / $BN )) -ge \$(( $AO * 100 / $AN - 2 )) && test $BB -lt $BT"
 # The sealed object loaded (so the refusal is the TPM's policy check, not a
 # setup failure), and the unseal failed with a policy error.
-check "the TPM refuses the actuator key once the backdoored model is loaded, and a stale key file is not used" \
-  "grep -qiE '0x99d|policy' $W/unseal-backdoor.err && test ! -e $W/key && ! grep -q 'TPM released' $W/infer-backdoor.txt"
+check "the TPM refuses the actuator key once the backdoored model is loaded" \
+  "grep -qiE '0x99d|policy' $W/unseal-backdoor.err && ! grep -q 'TPM released' $W/infer-backdoor.txt"
+model_quote mquote-swap; MQ=$?
+check "the TPM signs PCR 11 again after the swap, for the verifier to name the model now loaded" "test $MQ = 0"
 actuate backdoor; RB=$?
 check "the brake controller rejects the backdoored model's commands and holds the safe state" \
   "test -s $W/cmds-backdoor && test $RB != 0 && grep -q 'holding the vehicle in its safe state' $W/act-backdoor.txt"

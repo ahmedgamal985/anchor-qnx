@@ -345,7 +345,7 @@ bash tools/linux-probe/run.sh
 bash tools/linux-probe/run-arm64.sh
 
 # 3. Attestation, completeness, TCG event log, chain of trust, sealing, rollback, report, attested AI model,
-#    file systems in PCR 8, offline replay, signed data-key policies (41 checks)
+#    file systems in PCR 8, offline replay, signed data-key policies, the AI model named from PCR 11 (43 checks)
 bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free

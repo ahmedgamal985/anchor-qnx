@@ -7,7 +7,7 @@
  *
  * The demo model is a forward-collision controller (tools/train-model.py):
  * from a 16-beam range scan and the speed it decides GO, SLOW or BRAKE. Each
- * decision becomes an actuator command; with -K the commands are signed with
+ * decision becomes an actuator command; with -U the commands are signed with
  * the actuator key, which the TPM releases only for the approved model.
  *
  *   anchor-infer [opts] model scenarios
@@ -20,13 +20,12 @@
  *   -l log        event log to append to (default /var/log/anchor-model.jsonl)
  *   -U command    run this right after the measurement, before the model runs:
  *                 the command that asks the TPM for the actuator key, e.g.
- *                 "tpm2_unseal -c seal.ctx -p pcr:sha256:11 -o key". The TPM
+ *                 "tpm2_unseal -c seal.ctx -p pcr:sha256:11". The TPM
  *                 releases it only if PCR 11 now holds the approved model.
- *   -K keyfile    actuator key (written by the -U command). The file is
- *                 deleted before the -U command runs and right after it is
- *                 read, and used only if the command succeeded, so a key left
- *                 from an earlier run can never sign this model's commands.
- *                 Without a key the commands go out unsigned.
+ *                 The key is read from the command's standard output through
+ *                 a pipe, straight into this process's memory: it is never
+ *                 written to a file. It is used only if the command exits 0;
+ *                 without it the commands go out unsigned. Needs -n.
  *   -n session    the brake controller's session challenge (anchor-actuator
  *                 -N); every command's MAC covers it, so commands cannot be
  *                 replayed into another session
@@ -70,7 +69,7 @@ static const char *LABELS[] = { "GO", "SLOW", "BRAKE" };
 static void usage(void)
 {
     fprintf(stderr, "usage: anchor-infer [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] [-l log]\n"
-                    "                    [-U command] [-K keyfile -n session] [-c cmdfile] [-v] model scenarios\n"
+                    "                    [-U command -n session] [-c cmdfile] [-v] model scenarios\n"
                     "       anchor-infer [-d dev | -L lib[:cfg] | -t host:port] [-p pcr] -E pcrfile model\n");
     exit(2);
 }
@@ -143,7 +142,7 @@ static int log_event(const char *log, unsigned pcr, const uint8_t d[32], const c
 int main(int argc, char **argv)
 {
     const char *dev = "/dev/tpm0", *tcti = NULL, *tcp = NULL, *log = "/var/log/anchor-model.jsonl";
-    const char *keyfile = NULL, *cmdfile = NULL, *unseal = NULL, *expect = NULL, *session = NULL;
+    const char *cmdfile = NULL, *unseal = NULL, *expect = NULL, *session = NULL;
     char *end;
     unsigned pcr = 11;
     int opt, verbose = 0;
@@ -151,7 +150,7 @@ int main(int argc, char **argv)
     /* Keep stdout and stderr in the order things happen when both go to one log. */
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    while ((opt = getopt(argc, argv, "d:L:t:p:l:U:K:c:E:n:v")) != -1) {
+    while ((opt = getopt(argc, argv, "d:L:t:p:l:U:c:E:n:v")) != -1) {
         switch (opt) {
         case 'd': dev = optarg; break;
         case 'L': tcti = optarg; break;
@@ -164,14 +163,13 @@ int main(int argc, char **argv)
         case 'n': session = optarg; break;
         case 'l': log = optarg; break;
         case 'U': unseal = optarg; break;
-        case 'K': keyfile = optarg; break;
         case 'c': cmdfile = optarg; break;
         case 'E': expect = optarg; break;
         case 'v': verbose = 1; break;
         default:  usage();
         }
     }
-    if (argc - optind != (expect ? 1 : 2) || pcr > 23 || (keyfile && !session))
+    if (argc - optind != (expect ? 1 : 2) || pcr > 23 || (unseal && !session))
         usage();
     const char *model_path = argv[optind], *scen_path = expect ? NULL : argv[optind + 1];
 
@@ -217,12 +215,13 @@ int main(int argc, char **argv)
     }
 
     /* 3. The actuator key, if the TPM releases it for the model now in PCR 11.
-     *    No key file may survive from an earlier run: delete it first, use it
-     *    only if the unseal succeeded, and delete it again once read. */
+     *    It comes through a pipe from the -U command's standard output into
+     *    this process's memory, never through a file, and is used only if the
+     *    command exits 0 with at most sizeof key bytes. */
     uint8_t key[64];
     size_t klen = 0;
     char nonce[40] = "";
-    if (keyfile) {
+    if (unseal) {
         FILE *nf = fopen(session, "r");
         int okn = nf && fscanf(nf, "%32s", nonce) == 1 && strlen(nonce) == 32;
         if (nf)
@@ -231,21 +230,25 @@ int main(int argc, char **argv)
             fprintf(stderr, "anchor-infer: no session challenge from the brake controller in %s\n", session);
             return 1;
         }
-        unlink(keyfile);
-        int released = unseal && system(unseal) == 0;
-        uint8_t *k = released ? read_file(keyfile, sizeof key, &klen) : NULL;
-        unlink(keyfile);
-        size_t got = klen;
-        while (k && klen && (k[klen - 1] == '\n' || k[klen - 1] == '\r'))
-            klen--;
-        if (k && klen)
-            memcpy(key, k, klen);
-        else
-            klen = 0;
-        if (k) {
-            memset(k, 0, got);
-            free(k);
+        uint8_t buf[sizeof key + 1], sink[256];
+        size_t got = 0, total = 0, r;
+        fflush(NULL);
+        FILE *p = popen(unseal, "r");
+        /* Read to the end so the command never blocks on a full pipe; keep at
+         * most one byte more than a key, to tell an over-long answer apart. */
+        while (p && (r = fread(got < sizeof buf ? buf + got : sink, 1,
+                               got < sizeof buf ? sizeof buf - got : sizeof sink, p)) > 0) {
+            if (got < sizeof buf)
+                got += r;
+            total += r;
         }
+        int st = p ? pclose(p) : -1;
+        klen = (st == 0 && total == got && got <= sizeof key) ? got : 0;
+        while (klen && (buf[klen - 1] == '\n' || buf[klen - 1] == '\r'))
+            klen--;
+        memcpy(key, buf, klen);
+        memset(buf, 0, sizeof buf);
+        memset(sink, 0, sizeof sink);
         if (klen)
             printf("anchor-infer: the TPM released the actuator key\n");
         else

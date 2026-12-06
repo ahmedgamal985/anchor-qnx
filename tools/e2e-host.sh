@@ -25,7 +25,8 @@
 #  13. runs a real AI model only after the TPM recorded it (anchor-infer); the
 #      brake controller (anchor-actuator) accepts only commands signed with the
 #      key the TPM releases for the approved model, and a backdoored model that
-#      scores as well on ordinary scenarios is kept away from the actuator.
+#      scores as well on ordinary scenarios is kept away from the actuator; a
+#      signed quote over PCR 11 lets the verifier name the model that runs.
 #  14. measures file systems after mount into PCR 8 (owners, permissions,
 #      links as links), predicts PCR 8 on the host, and names a setuid bit
 #      added to a program and an SSH key planted for root.
@@ -294,6 +295,8 @@ import hashlib, sys
 d = hashlib.sha256(open(sys.argv[1], "rb").read()).digest()
 open(sys.argv[2], "wb").write(hashlib.sha256(bytes(32) + d).digest())
 EOF
+python3 -c 'import hashlib, json, sys; json.dump({sys.argv[1]: hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()}, open(sys.argv[2], "w"))' \
+    "$M/brake-approved.anm" "$W/allow-models.json"
 drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to the approved model
     start_tpm
     quiet tpm2_createprimary -C o -c "$W/prim.ctx"; flush
@@ -302,10 +305,21 @@ drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to
     quiet tpm2_load -C "$W/prim.ctx" -u "$W/act.pub" -r "$W/act.priv" -c "$W/act.ctx"; flush
     rm -f "$W/cmds-$2"
     "$W/anchor-actuator" -k "$W/actuator.key" -N "$W/session-$2"     # the brake controller opens a session
-    # One key path for every run: a key left behind must never sign another model.
+    # The key reaches the loader through a pipe (the unseal's standard output).
     "$W/anchor-infer" -t 127.0.0.1:$PORT -p 11 -l "$W/model-$2.jsonl" \
-        -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 -o $W/key 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
-        -K "$W/key" -n "$W/session-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
+        -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
+        -n "$W/session-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
+    # The TPM signs PCR 11 (the model it recorded) with an AK over a fresh nonce.
+    quiet tpm2_createek -c "$W/ek.ctx" -G rsa -u "$W/ek.pub"; flush
+    quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak-$2.pem" -f pem; flush
+    head -c 16 /dev/urandom | xxd -p > "$W/mnonce-$2.hex"
+    quiet tpm2_quote -c "$W/ak.ctx" -l sha256:11 -q "$(cat "$W/mnonce-$2.hex")" -m "$W/mquote-$2.msg" \
+        -s "$W/mquote-$2.sig" -g sha256; flush
+}
+model_verify() {   # $1 = name: the verifier names the models in the quoted PCR 11
+    python3 "$ROOT/host/anchor_verify.py" --ak "$W/ak-$1.pem" --msg "$W/mquote-$1.msg" --sig "$W/mquote-$1.sig" \
+        --nonce "$(cat "$W/mnonce-$1.hex")" --log "$W/model-$1.jsonl" --pcr 11 --allow "$W/allow-models.json" \
+        --label "the AI models it loaded are the release's approved models (PCR 11)" > "$W/verify-model-$1.txt" 2>&1
 }
 actuate() { # $1 = name; verify the commands in the session they were made for
     "$W/anchor-actuator" -k "$W/actuator.key" -n "$W/session-$1" "$W/cmds-$1" > "$W/act-$1.txt"
@@ -315,8 +329,9 @@ ordinary() { sed -n 's/.*ordinary scenarios: \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' "
 drive "$M/brake-approved.anm" approved
 read -r ab at < <(braked approved)
 if [ "${ab:-0}" -gt 0 ] && [ "$ab" = "$at" ] && grep -q "TPM released the actuator key" "$W/infer-approved.txt" \
-   && [ ! -e "$W/key" ] && actuate approved; then
-    ok "approved model runs only after PCR 11 records it, brakes for every obstacle, and the brake controller accepts its signed commands"
+   && ! grep -slF "$(cat "$W/actuator.key")" "$W"/* | grep -qv '/actuator.key$' \
+   && actuate approved; then
+    ok "approved model runs only after PCR 11 records it, gets the key through a pipe (no key file), and the brake controller accepts its signed commands"
 else
     bad "approved model drive"; cat "$W/infer-approved.txt" "$W/act-approved.txt" 2>/dev/null
 fi
@@ -327,8 +342,11 @@ if ! "$W/anchor-actuator" -k "$W/actuator.key" -n "$W/session-replay" "$W/cmds-a
 else
     bad "replayed commands"; cat "$W/act-replay.txt"
 fi
-# A stale copy of the key sits where the loader reads it: it must not be used.
-cp "$W/actuator.key" "$W/key"
+if model_verify approved && grep -q "PASS  event log matches the quoted PCR" "$W/verify-model-approved.txt"; then
+    ok "the verifier attests the AI model from a signed quote over PCR 11: the approved model, TRUSTED"
+else
+    bad "approved model attestation"; cat "$W/verify-model-approved.txt"
+fi
 drive "$M/brake-backdoor.anm" backdoor
 read -r ao an < <(ordinary approved); read -r bo bn < <(ordinary backdoor); read -r bb bt < <(braked backdoor)
 if [ "${bn:-0}" -gt 0 ] && [ $((bo * 100 / bn)) -ge $((ao * 100 / an - 2)) ] && [ "${bb:-1}" -lt "${bt:-0}" ]; then
@@ -336,11 +354,17 @@ if [ "${bn:-0}" -gt 0 ] && [ $((bo * 100 / bn)) -ge $((ao * 100 / an - 2)) ] && 
 else
     bad "backdoored model behaviour"; cat "$W/infer-backdoor.txt"
 fi
-if grep -qiE '0x99d|policy' "$W/unseal-backdoor.err" && [ ! -e "$W/key" ] && [ -s "$W/cmds-backdoor" ] \
+if grep -qiE '0x99d|policy' "$W/unseal-backdoor.err" && [ -s "$W/cmds-backdoor" ] \
    && ! actuate backdoor && grep -q "holding the vehicle in its safe state" "$W/act-backdoor.txt"; then
-    ok "TPM refuses the backdoored model the actuator key, a stale key file is not used, and the brake controller rejects its commands"
+    ok "TPM refuses the backdoored model the actuator key, and the brake controller rejects its commands"
 else
     bad "backdoored model kept away from the actuator"; cat "$W/unseal-backdoor.err" "$W/act-backdoor.txt" 2>/dev/null
+fi
+if ! model_verify backdoor && grep -q "UNKNOWN  $M/brake-backdoor.anm" "$W/verify-model-backdoor.txt" \
+   && grep -q "PASS  event log matches the quoted PCR" "$W/verify-model-backdoor.txt"; then
+    ok "the verifier names the backdoored model from its signed quote over PCR 11: NOT TRUSTED"
+else
+    bad "backdoored model not named by the verifier"; cat "$W/verify-model-backdoor.txt"
 fi
 head -c 2000 "$M/brake-approved.anm" > "$W/truncated.anm"
 "$W/anchor-infer" -t 127.0.0.1:1 "$M/brake-approved.anm" "$M/scenarios.txt" > "$W/infer-notpm.txt" 2>&1; rc1=$?

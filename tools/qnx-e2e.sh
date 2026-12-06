@@ -616,6 +616,33 @@ else
     fi
 fi
 
+# Which AI model the device runs, judged remotely. The TPM signed PCR 11 (every
+# model load the loader recorded) with the AK over our nonce; the verifier
+# replays the device's model log to that value and names each model against the
+# release's approved models. After the swap the same check must name the
+# backdoored model.
+MODEL_DIR=/system/etc/anchor/models
+python3 - "$ROOT/models/brake-approved.anm" "$MODEL_DIR/brake-approved.anm" "$OUT/allow-models.json" <<'EOF'
+import hashlib, json, sys
+json.dump({sys.argv[2]: hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()}, open(sys.argv[3], "w"), indent=1)
+EOF
+VM="python3 $ROOT/host/anchor_verify.py --ak $OUT/ak.pem --pcr 11 --allow $OUT/allow-models.json --nonce $NONCE"
+VM_LABEL="the AI models it loaded are the release's approved models (PCR 11)"
+$VM --label "$VM_LABEL" --msg "$D/mquote.msg" --sig "$D/mquote.sig" --log "$D/mquote.jsonl" > "$OUT/verify-model.txt" 2>&1
+if [ $? -eq 0 ] && grep -q "PASS  event log matches the quoted PCR" "$OUT/verify-model.txt"; then
+    say "HOST PASS the verifier names the AI model the device runs, from a signed quote over PCR 11: brake-approved.anm, approved"
+else
+    say "HOST FAIL the AI model the device runs could not be attested"; tail -6 "$OUT/verify-model.txt" | tee -a "$SUM"
+fi
+$VM --label "$VM_LABEL" --msg "$D/mquote-swap.msg" --sig "$D/mquote-swap.sig" --log "$D/mquote-swap.jsonl" > "$OUT/verify-model-swap.txt" 2>&1
+vrc=$?
+if [ $vrc -eq 1 ] && grep -q "UNKNOWN  $MODEL_DIR/brake-backdoor.anm" "$OUT/verify-model-swap.txt" \
+   && grep -q "PASS  event log matches the quoted PCR" "$OUT/verify-model-swap.txt"; then
+    say "HOST PASS after the swap the verifier names the backdoored model the device now runs: NOT TRUSTED"
+else
+    say "HOST FAIL the backdoored model was not named after the swap (rc $vrc)"; tail -6 "$OUT/verify-model-swap.txt" | tee -a "$SUM"
+fi
+grep -E "^(FAIL|UNKNOWN|NOT TRUSTED)" "$OUT/verify-model-swap.txt" | sed 's/^/  model verifier: /' | tee -a "$SUM"
 
 # One HTML page with the decision, the chain of trust and every measured file.
 $V --nonce "$NONCE" --log "$D/events.bin" --json > "$OUT/verify.json" 2> /dev/null
@@ -631,10 +658,11 @@ SCEN=release; [ "${TAMPER:-0}" = 1 ] && SCEN=tamper; [ "${FSATTACK:-0}" = 1 ] &&
 [ "${SECPOL:-}" = secure ] && SCEN="$SCEN-secure"
 RP="$RES/replay/$ARCH-$BOOT-$SCEN"
 rm -rf "$RP" && mkdir -p "$RP/ca"
-for f in quote.msg quote.sig events.bin events.jsonl ak.pub ek.pub ekcert.der nv.msg nv.sig pcr4.bin; do
+for f in quote.msg quote.sig events.bin events.jsonl ak.pub ek.pub ekcert.der nv.msg nv.sig pcr4.bin \
+         mquote.msg mquote.sig mquote.jsonl mquote-swap.msg mquote-swap.sig mquote-swap.jsonl; do
     [ -s "$D/$f" ] && cp "$D/$f" "$RP/"
 done
-cp "$OUT/allow.json" "$OUT/allow-fs.json" "$RP/" 2>/dev/null
+cp "$OUT/allow.json" "$OUT/allow-fs.json" "$OUT/allow-models.json" "$RP/" 2>/dev/null
 [ "$BOOT" = uefi ] && cp "$OUT/release-pcr4.bin" "$RP/"
 cp "${CA_CERTS[@]}" "$RP/ca/" 2>/dev/null
 echo "$NONCE" > "$RP/nonce.hex"

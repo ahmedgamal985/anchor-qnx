@@ -91,6 +91,28 @@ def replay(dev: pathlib.Path, work: pathlib.Path) -> dict:
     host.append((ok, "AK is a restricted signing key that cannot leave the TPM"))
     host.append((meta.get("credential_activation") == "PASS",
                  "the device's TPM decrypted our challenge: its AK and EK are in the same TPM (recorded live)"))
+    # Which AI model ran: the quote over PCR 11 after the approved model loaded,
+    # and the one after the swap, which must name the backdoored model.
+    if (dev / "mquote.msg").exists():
+        for name, approved in (("mquote", True), ("mquote-swap", False)):
+            margs = argparse.Namespace(
+                ak=str(ak_pem), msg=str(dev / (name + ".msg")), sig=str(dev / (name + ".sig")),
+                nonce=(dev / "nonce.hex").read_text().strip(), log=str(dev / (name + ".jsonl")),
+                allow=str(dev / "allow-models.json"), pcr=11, fw_pcr4=None, fw_ref=None, release=None,
+                nv_msg=None, nv_sig=None, fs_allow=None, fs_pcr=8,
+                label="the AI models it loaded are the release's approved models (PCR 11)")
+            try:
+                mr = anchor_verify.check(margs) if ak_pem.exists() else {"trusted": False}
+            except (OSError, ValueError):
+                mr = {"trusted": False}
+            if approved:
+                host.append((mr["trusted"], "the verifier names the AI model the device runs, from a signed "
+                                            "quote over PCR 11: brake-approved.anm, approved"))
+            else:
+                named = any(u["path"].endswith("/brake-backdoor.anm") for u in mr.get("unknown", []))
+                host.append((not mr["trusted"] and named and len(mr.get("checks", [])) > 3
+                             and all(c["ok"] for c in mr["checks"][:3]),
+                             "after the swap the verifier names the backdoored model the device now runs: NOT TRUSTED"))
     fw = (dev / "pcr4.bin").exists()
     pcr = int(meta.get("pcr", 9))      # PCR of the boot image (9 on QNX)
     args = argparse.Namespace(

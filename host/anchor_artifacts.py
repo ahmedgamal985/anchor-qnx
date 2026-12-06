@@ -18,6 +18,7 @@ import sys
 ALLOWED = {
     "ek.pub", "ak.pub", "ekcert.der", "answer.bin", "quote.msg", "quote.sig",
     "events.jsonl", "events.bin", "pcr4.bin", "nv.msg", "nv.sig", "secpol-policy.txt", "secpol-errors.txt",
+    "mquote.msg", "mquote.sig", "mquote.jsonl", "mquote-swap.msg", "mquote-swap.sig", "mquote-swap.jsonl",
 }
 MAX_SIZE = 4 << 20
 
