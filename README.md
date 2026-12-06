@@ -1,5 +1,14 @@
 # Anchor
 
+[![CI](https://github.com/ahmedgamal985/anchor-qnx/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmedgamal985/anchor-qnx/actions/workflows/ci.yml)
+
+A brake controller or an infusion pump running QNX must run exactly the software it was
+certified with. Anchor lets such a device prove that to someone outside it, with the TPM chip
+on its board, and keeps its keys locked when anything was changed.
+
+**Demo video (under 3 minutes, English captions):** see the Devpost page. Every terminal line
+in it is copied from the logs in [docs/evidence/](docs/evidence/).
+
 **A TPM 2.0 root of trust for QNX OS 8.0.** Anchor connects QNX's own TPM software stack
 (the TPM resource manager `tabrm`, the tss2 libraries and `tpm2-tools`) to a TPM 2.0 chip
 through the standard TIS interface, then uses it for what a safety-critical device needs:
@@ -43,9 +52,6 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Whole system under a QNX security policy, booted through UEFI firmware | 62/62; only the model loader may reach the TPM, and root in a confined type cannot reach it, stop `tabrm` or read its memory (61/61 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
 | All of it on 64-bit Arm | 50/50, 50/50, 50/50, 61/61 | [qnx-arm-*.txt](docs/evidence/) |
 | Re-check all 11 recorded devices yourself, no QNX or TPM needed | `python3 tools/anchor-replay.py`: 6 TRUSTED and 5 NOT TRUSTED, each as expected, in seconds | [fleet page](docs/evidence/fleet/index.html) |
-
-Demo video (under 3 minutes): see the Devpost page. Every terminal line in it is copied from
-the logs above.
 
 ## Why
 

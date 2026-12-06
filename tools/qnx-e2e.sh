@@ -399,7 +399,7 @@ kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
 say "BOOT finished: the self-test output is collected from the serial console"
 grep -E "^(---> Anchor|anchor-measure: |tcti-tis: )" "$OUT/console.txt" | tee -a "$SUM"
-grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds|file systems)" "$OUT/console.txt" | tee -a "$SUM"
+grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds|file systems|vehicle data key)" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \
     || { say "STOP: the self-test did not finish (see console.txt)"; tail -40 "$OUT/console.txt" | tee -a "$SUM"; exit 1; }
 # Interrupt-driven TPM waits: the TCTI's start-up self-test woke on the TPM's
