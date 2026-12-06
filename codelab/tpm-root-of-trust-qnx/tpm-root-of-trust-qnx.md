@@ -1,6 +1,6 @@
 id: tpm-root-of-trust-qnx
 title: Give QNX 8.0 a TPM Root of Trust: Measured Boot and Remote Attestation in QEMU
-summary: Connect QNX's own TPM stack to a TPM 2.0 chip, measure every file of the boot image from UEFI firmware up, and let a remote verifier decide whether the device runs exactly the release image. No TPM hardware needed.
+summary: Connect QNX's own TPM stack to a TPM 2.0 chip, measure the boot image and the file systems from UEFI firmware up, and let a remote verifier decide whether the device runs exactly the release. No TPM hardware needed.
 categories: Security
 tags: intermediate
 platforms: QEMU, Ubuntu
@@ -31,13 +31,17 @@ A QNX 8.0 image, booted in QEMU through UEFI firmware with a software TPM, that:
 
 * is measured into **PCR 4** by the firmware before any QNX code runs,
 * measures every file of its boot image into **PCR 9**, with a standard TCG event log,
+* measures `/system`, `/etc` and root's SSH keys into **PCR 8** the moment they are mounted,
 * answers a remote verifier's challenge with a TPM-signed quote,
-* keeps a data key that only the release image can unseal,
+* keeps a data key that only the release state (boot image and file systems) can unseal,
 * refuses a genuine older release (rollback) with a TPM monotonic counter,
 * runs a neural network only after the TPM recorded it, and keeps a backdoored one away from
   the brakes.
 
-Then you play the attacker and watch the verifier name your implant.
+Then you play the attacker twice, once with a rebuilt image and once with only the disk
+changed, and watch the verifier name what you planted. Along the way you break things on
+purpose: you edit the event log, the allowlist and the security policy, and see each check
+catch it.
 
 ### What you'll learn
 
@@ -73,12 +77,13 @@ Duration: 4:00
  QEMU tpm-tis  <-->  swtpm (TPM 2.0)
 ```
 
-Three PCRs carry the story:
+Four PCRs carry the story:
 
 | PCR | Who extends it | What it proves |
 |---|---|---|
 | 4 | UEFI firmware (OVMF), before QNX runs | the exact boot image that was loaded |
 | 9 | Anchor, at early boot | every file in `/proc/boot`, one event each |
+| 8 | Anchor, right after the file systems mount | `/system`, `/etc` and root's SSH keys: owner, permission bits and contents of each file |
 | 11 | the model loader | the AI model that was loaded |
 
 The verifier on the host checks the chain: **maker CA → EK certificate → EK → attestation
@@ -180,6 +185,21 @@ without the measurement changing.
 The release pipeline does the same on the host (`host/anchor_allowlist.py`) from the IFS
 alone, so it can **predict** PCR 9 before any device boots.
 
+The boot image is only half of the system. The other half lives on the disk, where an attacker
+with the disk on a bench can write without touching the boot image. Open
+`image/local/snippets/startup_postfs.custom`: mkqnximage runs it right after the QNX6 file
+systems are mounted, before any program on them starts. Anchor measures root's SSH directory,
+the device's `/etc` (on the data partition, `/data/var/etc`) and all of `/system` there, into
+PCR 8, through `tabrm`:
+
+```sh
+/proc/boot/anchor-measure -q -S -r -L /proc/boot/libtcti_tabrm.so.1 -p 8 -l /dev/shmem/anchor-events.jsonl -b /dev/shmem/anchor-events.bin /data/home/root/.ssh /data/var/etc /system
+```
+
+`-S` measures each file's owner, permission bits and contents, and links as links, so a setuid
+bit added to a program counts as a change. The host predicts PCR 8 too, by reading the QNX6
+partitions of the disk image it built (`host/anchor_fsimage.py`).
+
 ## Boot through UEFI and run the self-test
 Duration: 10:00
 
@@ -189,8 +209,8 @@ BOOT=uefi bash tools/qnx-e2e.sh
 
 The script:
 
-1. builds the IFS with `mkqnximage` and predicts PCR 4 (the Authenticode hash OVMF will
-   measure) and PCR 9,
+1. builds the image with `mkqnximage` and predicts PCR 4 (the Authenticode hash OVMF will
+   measure), PCR 9 (from the IFS) and PCR 8 (from the disk image),
 2. creates a TPM whose EK certificate is signed by a local "manufacturer" CA,
 3. boots QEMU with OVMF, `-device tpm-tis` and swtpm,
 4. serves a fresh nonce and a credential challenge to the device over the network,
@@ -230,10 +250,10 @@ is in `/tmp/anchor-qnx-e2e-uefi/device/`:
 
 ```sh
 O=/tmp/anchor-qnx-e2e-uefi; D=$O/device
-python3 host/anchor_verify.py --ak $O/ak.pem --msg $D/quote.msg --sig $D/quote.sig \
-    --pcr 9 --nonce "$(cat $O/nonce.hex)" --log $D/events.bin --allow $O/allow.json \
-    --fw-pcr4 $D/pcr4.bin --fw-ref $O/release-pcr4.bin \
-    --release 2 --nv-msg $D/nv.msg --nv-sig $D/nv.sig
+V="python3 host/anchor_verify.py --ak $O/ak.pem --msg $D/quote.msg --sig $D/quote.sig
+   --pcr 9 --nonce $(cat $O/nonce.hex) --allow $O/allow.json --fs-allow $O/allow-fs.json
+   --fw-pcr4 $D/pcr4.bin --fw-ref $O/release-pcr4.bin --release 2 --nv-msg $D/nv.msg --nv-sig $D/nv.sig"
+$V --log $D/events.bin
 ```
 
 ```
@@ -253,6 +273,45 @@ decrypted a challenge made for that EK. Try an independent parser on the same lo
 
 ```sh
 tpm2_eventlog $D/events.bin | head -30
+```
+
+### Your turn: edit the evidence
+
+The device could lie in its log, so the verifier never trusts it alone: it replays the log and
+compares the result with the PCR values the TPM signed. Flip one byte of the first
+measurement's digest and run the verifier on the edited copy:
+
+```sh
+python3 -c "import sys; d=bytearray(open(sys.argv[1],'rb').read()); d[79]^=0xFF; open(sys.argv[2],'wb').write(d)" \
+    $D/events.bin /tmp/events-edited.bin
+$V --log /tmp/events-edited.bin
+```
+
+The signature and the nonce still pass, but `event log matches the quoted PCRs` fails and the
+device is NOT TRUSTED.
+
+Now make the verifier expect a different release: copy the allowlist, change one digest, and
+check the genuine log against it:
+
+```sh
+python3 - $O/allow.json /tmp/allow-other.json <<'EOF'
+import json, sys
+a = json.load(open(sys.argv[1]))
+first = sorted(a)[0]
+a[first] = "00" * 32
+json.dump(a, open(sys.argv[2], "w"), indent=1)
+print("changed", first)
+EOF
+$V --log $D/events.bin --allow /tmp/allow-other.json
+```
+
+The verifier names the file you changed as `CHANGED`, with the expected and the measured
+digest:
+
+```
+CHANGED  /proc/boot/ability
+         expected 0000000000000000000000000000000000000000000000000000000000000000
+         measured 81fe7177...
 ```
 
 ## Play the attacker
@@ -283,11 +342,36 @@ change the code that measures it and report the release values. The firmware mea
 whole image before any of it runs, so the attacker's image fails at PCR 4 whatever it does
 afterwards.
 
-The vehicle data key in the self-test is sealed to the predicted PCR 4 and PCR 9. On this
-image `tpm2_unseal` fails, even for root:
+The vehicle data key in the self-test is sealed to the predicted PCR 4, PCR 8 and PCR 9. On
+this image `tpm2_unseal` fails, even for root:
 
 ```
 HOST PASS the vehicle data key stays locked on the tampered image
+```
+
+## Change only the disk
+Duration: 5:00
+
+A stronger attacker leaves the boot image alone, byte for byte, and changes only the disk: an
+SSH key for root on the data partition, written with QNX's own `mkqnx6fsimg` from the
+release's own build file. PCR 4 and PCR 9 cannot see this. Boot the release image again
+(it must be the image the previous release run built):
+
+```sh
+BOOT=uefi bash tools/qnx-e2e.sh               # the release, if you have not just run it
+BOOT=uefi FSATTACK=1 bash tools/qnx-e2e.sh    # the same image, key planted on the disk
+```
+
+```
+{{FSATTACK_LINES}}
+```
+
+The firmware and the boot image are exactly the release's, so PCR 4 and PCR 9 pass; PCR 8
+does not, and the verifier names the one file that is new. The data key is sealed to PCR 8 as
+well, so it stays locked:
+
+```
+HOST PASS the vehicle data key stays locked: the planted key changed PCR 8
 ```
 
 ## Catch a rollback
@@ -395,6 +479,20 @@ mem_phys   R-LI  R-(4275306496 - 4275326975)
 
 User 40 and the TPM's 20 KB of registers, locked.
 
+### Your turn: break the policy
+
+Open `image/secpol/anchor.secpol` and put a `#` in front of the `allow anchor_model_loader_t`
+line, then rebuild and run:
+
+```sh
+BOOT=uefi SECPOL=secure bash tools/qnx-e2e.sh
+```
+
+Now no process type may connect to `tabrm`, the model loader included: the check
+"the model loader's process type can use the TPM" fails, and the approved model gets no key.
+The kernel enforced your one-line change; Anchor's code did not change. Remove the `#` before
+you go on.
+
 ## Run it on 64-bit Arm
 Duration: 3:00
 
@@ -417,11 +515,13 @@ You connected QNX 8.0's TPM stack to a TPM 2.0 chip and built a chain of trust f
 firmware to a remote verifier:
 
 * the firmware measured the boot image into PCR 4 before it ran,
-* every file of the image was measured into PCR 9, predicted before boot,
+* every file of the image was measured into PCR 9, and the file systems into PCR 8, both
+  predicted before boot,
 * the verifier proved the AK belongs to a genuine TPM and checked a fresh quote,
-* an attacker's image was refused and its implant named,
+* an attacker's image was refused and its implant named, and a key planted on the disk alone
+  was named through PCR 8,
 * a genuine older release was refused by a TPM counter,
-* the data key opened only for the release image,
+* the data key opened only for the release image with the release's file systems,
 * a backdoored AI model that tested as well as the approved one never reached the brakes,
 * a QNX security policy kept every other process away from the TPM.
 
