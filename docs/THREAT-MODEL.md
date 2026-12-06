@@ -10,7 +10,7 @@ either fixed below (with a test) or listed under "Not covered".
 |---|---|
 | The boot image (IFS): kernel, start-up script, drivers, libraries, Anchor itself | Whoever controls it controls the device |
 | The verifier's decision | A fleet operator or a regulator acts on "trusted" / "not trusted" |
-| Secrets bound to the device state: the vehicle data key (PCR 4 + PCR 9), the actuator key of the AI model (PCR 11) | Must be useless on a modified device |
+| Secrets bound to the device state: the vehicle data key (PCR 4 + PCR 8 + PCR 9), the actuator key of the AI model (PCR 11) | Must be useless on a modified device |
 | The attestation key (AK) | Signs every quote; must never leave the TPM |
 | The verifier host | Reads everything a device sends |
 
@@ -49,11 +49,12 @@ either fixed below (with a test) or listed under "Not covered".
 | Boot an image with an implant added | Every file in the IFS is measured into PCR 9 (hidden files and sub-directories included); the verifier compares each with the release allowlist and names the one that differs | `TAMPER=1`: `UNKNOWN /proc/boot/rogue-service`, NOT TRUSTED |
 | Rebuild the image so its own measuring code lies | With UEFI boot, the firmware measured the image into PCR 4 before it ran; the quote covers PCR 4 and the verifier requires the predicted value | `BOOT=uefi TAMPER=1`: PCR 4 differs from the release prediction |
 | Skip a file, or measure nothing at all | The measured files must be exactly the allowlist: none missing, none twice, none unknown; an empty log is never trusted | host: a device that skips a file, and one that measured nothing, are NOT TRUSTED |
+| Change only the disk (an SSH key for root, a changed `shadow` or program), leaving the boot image untouched | `/system`, `/etc` and root's SSH keys are measured into PCR 8 when they are mounted, before their programs run; the host predicts PCR 8 from the disk image the release pipeline built, and the verifier names each changed, unknown or missing file | `FSATTACK=1`: the release boot image byte for byte, data partition rewritten with one key added: PCR 4 and PCR 9 pass, PCR 8 fails, `UNKNOWN /data/home/root/.ssh/authorized_keys` is the only difference, NOT TRUSTED |
 | Edit the event log | The log must replay to the PCR value inside the signed quote | binary and JSON edits caught |
 | Replay an old quote | The nonce is made by the verifier when the device connects; the device cannot know it in advance | replayed quote rejected |
 | Sign a quote with a software key | The AK must be proven to share a TPM with an EK whose certificate chains to the maker's CA (issuers must be CAs, all within their validity period) | wrong-EK challenge refused; look-alike CA rejected; AK attributes checked; the AK public key is only written out if its checks pass |
 | Plant files on the verifier host | Device files: fixed names only, own directory | artifact names outside the list are refused |
-| Read the vehicle data key on a modified image | Sealed to the release image's predicted PCR 9 (and PCR 4 with UEFI boot); the TPM releases it only for those values, even to root | opens on the release image, stays locked on the rebuilt one; a setup error is reported as ERROR, never as "locked" |
+| Read the vehicle data key on a modified image or disk | Sealed to the release's predicted PCR 8 and PCR 9 (and PCR 4 with UEFI boot); the TPM releases it only for those values, even to root | opens on the release image, stays locked on the rebuilt one and after a disk-only change; a setup error is reported as ERROR, never as "locked" |
 | Run a different AI model with the real actuator key | Sealed to the approved model's PCR 11; the loader measures the exact bytes it runs before running them | a backdoored model that scores as well on ordinary scenarios is refused the key (policy error from the TPM) and the brake controller rejects its commands, with the key sealed to what the approved model would produce at that moment |
 | Swap the model file between measurement and inference | `anchor-infer` reads the model once into memory and hashes and runs that copy | by construction; a model the TPM cannot record never runs (host suite) |
 | Forge or replay actuator commands without the key | HMAC-SHA256 with the actuator key over the brake controller's one-time session challenge and a sequence number that goes up by one; the first bad command puts the vehicle in its safe state | unsigned commands rejected; a captured command file is rejected in a new session and on a second use (host suite and QNX) |

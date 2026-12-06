@@ -47,6 +47,7 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 |---|---|---|
 | Release image, booted through UEFI firmware | **TRUSTED**: PCR 4, PCR 9 and PCR 8 as predicted before boot: all 104 files of the boot image and 273 of the file systems, chain of trust to the TPM maker | [qnx-uefi.txt](docs/evidence/qnx-uefi.txt) |
 | Same image rebuilt with an implant and a planted root SSH key | **NOT TRUSTED**: PCR 4 exposes it before it runs; `/proc/boot/rogue-service` and `/data/home/root/.ssh/authorized_keys` named; data key stays locked | [qnx-uefi-tamper.txt](docs/evidence/qnx-uefi-tamper.txt) |
+| Release boot image untouched, only an SSH key for root planted on the disk | **NOT TRUSTED**: PCR 4 and PCR 9 match the release, PCR 8 does not; `/data/home/root/.ssh/authorized_keys` is named as the only difference; data key stays locked | [qnx-uefi-disk.txt](docs/evidence/qnx-uefi-disk.txt) |
 | Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
 | Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
 | Whole system under a QNX security policy, booted through UEFI firmware | 62/62; only the model loader may reach the TPM, and root in a confined type cannot reach it, stop `tabrm` or read its memory (61/61 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |

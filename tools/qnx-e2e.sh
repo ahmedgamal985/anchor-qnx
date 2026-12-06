@@ -196,7 +196,7 @@ fi
 if [ "${FSATTACK:-0}" = 1 ]; then
     # The attacker rebuilds the data partition with one file more, using QNX's own
     # mkqnx6fsimg and the release's own build file, and writes it over the data
-    # partition of the disk (the last partition in its MBR). The boot image and
+    # partition of the disk (its last partition, MBR or GPT). The boot image and
     # the system partition are not touched.
     cp "$IMG/output/build/data.build" "$IMG/output/build/data-attacker.build"
     printf '%s\n' '[uid=0 gid=0 perms=600] home/root/.ssh/authorized_keys = {' \
@@ -208,19 +208,33 @@ import os, re, struct, sys
 cmd, vmdk = sys.argv[1:3]
 # mkqnximage writes a monolithicFlat VMDK: a text descriptor naming the raw disk.
 flat = re.search(r'^RW \d+ FLAT "([^"]+)" 0$', open(vmdk, errors="replace").read(), re.M).group(1)
+QNX6 = struct.pack("<I", 0x68191122)          # QNX6 (Power-Safe) superblock magic
 with open(os.path.join(os.path.dirname(vmdk), flat), "r+b") as f:
     mbr = f.read(512)
     assert mbr[510:512] == b"\x55\xaa", "no MBR"
-    parts = [struct.unpack_from("<4xB3xII", mbr, 446 + 16 * i) for i in range(4)]
-    kind, start, sectors = max((p for p in parts if p[2]), key=lambda p: p[1])
-    assert kind in (177, 178, 179), "last partition is not QNX6 (type %d)" % kind
+    mparts = [struct.unpack_from("<4xB3xII", mbr, 446 + 16 * i) for i in range(4)]
+    if any(kind == 0xEE for kind, _, _ in mparts):
+        # GPT (UEFI images): the header at LBA 1 says where the partition entries are.
+        scheme = "GPT"; f.seek(512); h = f.read(92)
+        assert h[:8] == b"EFI PART", "no GPT header"
+        lba, n, size = struct.unpack_from("<QII", h, 72)
+        f.seek(lba * 512); raw = f.read(n * size)
+        parts = [(first, last - first + 1) for first, last in
+                 (struct.unpack_from("<QQ", raw, i * size + 32) for i in range(n)
+                  if raw[i * size:i * size + 16] != bytes(16))]
+    else:
+        scheme = "MBR"; parts = [(start, sectors) for _, start, sectors in mparts if sectors]
+    start, sectors = max(parts)               # the data partition is the last one
+    f.seek(start * 512); head = f.read(65536)
+    assert QNX6 in head, "the last partition holds no QNX6 file system"
     if cmd == "slot":
         print(sectors)
     else:
         data = open(sys.argv[3], "rb").read()
         assert len(data) == sectors * 512, "new partition is %d bytes, the slot %d" % (len(data), sectors * 512)
+        assert data.find(QNX6, 0, 65536) == head.find(QNX6), "superblock in a different place"
         f.seek(start * 512); f.write(data)
-        print("data partition rewritten in place (QNX6, LBA %d, %d sectors)" % (start, sectors))
+        print("data partition rewritten in place (QNX6, %s, LBA %d, %d sectors)" % (scheme, start, sectors))
 EOF
     # Same size as the release's data partition, so it fits its slot exactly.
     { SLOT=$(python3 "$OUT/datapart.py" slot "$IMG/output/disk-qemu.vmdk") \
