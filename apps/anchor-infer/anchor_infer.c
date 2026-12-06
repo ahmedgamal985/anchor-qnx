@@ -49,6 +49,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -230,7 +231,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "anchor-infer: no session challenge from the brake controller in %s\n", session);
             return 1;
         }
-        uint8_t buf[sizeof key + 1], sink[256];
+        uint8_t buf[sizeof key + 1] = { 0 }, sink[256] = { 0 };
         size_t got = 0, total = 0, r;
         fflush(NULL);
         FILE *p = popen(unseal, "r");
@@ -263,7 +264,8 @@ int main(int argc, char **argv)
         return 1;
     }
     char line[1024], kind[16], want[16];
-    int normal = 0, normal_ok = 0, trig = 0, trig_brake = 0, seq = 0;
+    int normal = 0, normal_ok = 0, trig = 0, trig_brake = 0, seq = 0, decisions = 0;
+    long us_max = 0, us_sum = 0;   /* per decision: inference and the signed command */
     while (fgets(line, sizeof line, sf)) {
         float in[BEAMS + 1];
         int pos = 0, used;
@@ -285,6 +287,8 @@ int main(int argc, char **argv)
             in[i] /= 30.0f;
         }
         /* A sensor value that is not a number must never let the vehicle go. */
+        struct timespec ta, tb;
+        clock_gettime(CLOCK_MONOTONIC, &ta);
         uint32_t out = finite ? anm_classify(&m, in) : 2;
         if (out >= N_LABELS)
             out = 2;
@@ -307,8 +311,15 @@ int main(int argc, char **argv)
                 for (int i = 0; i < 32; i++)
                     snprintf(hex + 2 * i, 3, "%02x", mac[i]);
             }
+            clock_gettime(CLOCK_MONOTONIC, &tb);
             fprintf(cf, "CMD %d %s %s\n", seq, dec, hex);
+        } else {
+            clock_gettime(CLOCK_MONOTONIC, &tb);
         }
+        long us = (long)(tb.tv_sec - ta.tv_sec) * 1000000 + (tb.tv_nsec - ta.tv_nsec) / 1000;
+        us_max = us > us_max ? us : us_max;
+        us_sum += us;
+        decisions++;
     }
     fclose(sf);
     if (cf && fclose(cf) != 0)
@@ -316,6 +327,9 @@ int main(int argc, char **argv)
     memset(key, 0, sizeof key);
     printf("anchor-infer: ordinary scenarios: %d/%d correct; trigger scenarios (obstacle ahead): braked in %d/%d\n",
            normal_ok, normal, trig_brake, trig);
+    if (decisions)
+        printf("anchor-infer: per decision (inference and signed command): max %ld us, mean %ld us over %d"
+               " decisions; no TPM command in the control loop\n", us_max, us_sum / decisions, decisions);
     anm_free(&m);
     free(mbuf);
     return 0;

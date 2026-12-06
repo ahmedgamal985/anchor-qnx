@@ -310,11 +310,11 @@ drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to
         -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
         -n "$W/session-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
     # The TPM signs PCR 11 (the model it recorded) with an AK over a fresh nonce.
-    quiet tpm2_createek -c "$W/ek.ctx" -G rsa -u "$W/ek.pub"; flush
-    quiet tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak-$2.pem" -f pem; flush
+    { tpm2_createek -c "$W/ek.ctx" -G ecc -u "$W/ek.pub" && flush &&
+      tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak-$2.pem" -f pem -n "$W/ak.name"; }         > "$W/mquote-$2.err" 2>&1; flush
     head -c 16 /dev/urandom | xxd -p > "$W/mnonce-$2.hex"
-    quiet tpm2_quote -c "$W/ak.ctx" -l sha256:11 -q "$(cat "$W/mnonce-$2.hex")" -m "$W/mquote-$2.msg" \
-        -s "$W/mquote-$2.sig" -g sha256; flush
+    tpm2_quote -c "$W/ak.ctx" -l sha256:11 -q "$(cat "$W/mnonce-$2.hex")" -m "$W/mquote-$2.msg" \
+        -s "$W/mquote-$2.sig" -g sha256 >> "$W/mquote-$2.err" 2>&1; flush
 }
 model_verify() {   # $1 = name: the verifier names the models in the quoted PCR 11
     python3 "$ROOT/host/anchor_verify.py" --ak "$W/ak-$1.pem" --msg "$W/mquote-$1.msg" --sig "$W/mquote-$1.sig" \
@@ -345,7 +345,7 @@ fi
 if model_verify approved && grep -q "PASS  event log matches the quoted PCR" "$W/verify-model-approved.txt"; then
     ok "the verifier attests the AI model from a signed quote over PCR 11: the approved model, TRUSTED"
 else
-    bad "approved model attestation"; cat "$W/verify-model-approved.txt"
+    bad "approved model attestation"; cat "$W/mquote-approved.err" "$W/verify-model-approved.txt"
 fi
 drive "$M/brake-backdoor.anm" backdoor
 read -r ao an < <(ordinary approved); read -r bo bn < <(ordinary backdoor); read -r bb bt < <(braked backdoor)
@@ -364,7 +364,7 @@ if ! model_verify backdoor && grep -q "UNKNOWN  $M/brake-backdoor.anm" "$W/verif
    && grep -q "PASS  event log matches the quoted PCR" "$W/verify-model-backdoor.txt"; then
     ok "the verifier names the backdoored model from its signed quote over PCR 11: NOT TRUSTED"
 else
-    bad "backdoored model not named by the verifier"; cat "$W/verify-model-backdoor.txt"
+    bad "backdoored model not named by the verifier"; cat "$W/mquote-backdoor.err" "$W/verify-model-backdoor.txt"
 fi
 head -c 2000 "$M/brake-approved.anm" > "$W/truncated.anm"
 "$W/anchor-infer" -t 127.0.0.1:1 "$M/brake-approved.anm" "$M/scenarios.txt" > "$W/infer-notpm.txt" 2>&1; rc1=$?

@@ -600,10 +600,15 @@ int main(int argc, char **argv)
         return 127;
     }
 
+    /* The time spent, for the boot-time budget: one TPM2_PCR_Extend per file. */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     tally_t t = { 0, 0 };
     for (int i = optind; i < argc; i++)
         measure_path(c, pcr, log, argv[i], &t);
-    printf("anchor-measure: %d file(s) measured into PCR %u, %d failed\n", t.measured, pcr, t.failed);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long ms = (long)(t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    printf("anchor-measure: %d file(s) measured into PCR %u, %d failed (%ld ms)\n", t.measured, pcr, t.failed, ms);
     anchor_tpm_close(&tpm);
     return t.failed ? 1 : 0;
 }
