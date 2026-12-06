@@ -102,9 +102,20 @@ jobs:
       - name: QNX6 file-system reader (PCR 8 prediction from the disk image)
         if: ${{ !cancelled() }}
         run: python3 host/test_fsimage.py
-      - name: Offline replay of the recorded QNX OS 8.0 evidence (x86_64 and Arm, 11 devices)
+      - name: Offline replay of the recorded QNX OS 8.0 evidence (x86_64 and Arm, 13 devices)
         if: ${{ !cancelled() }}
         run: python3 tools/anchor-replay.py docs/evidence/replay --out build/fleet/fleet.html
+      - name: tpm2-tools' own tpm2_checkquote re-checks the signature and nonce of every recorded QNX quote
+        if: ${{ !cancelled() }}
+        run: |
+          n=0
+          for d in docs/evidence/replay/*/; do
+            python3 host/anchor_credential.py ak "$d/ak.pub" /tmp/ak.pem > /dev/null
+            tpm2_checkquote -u /tmp/ak.pem -m "$d/quote.msg" -s "$d/quote.sig" -g sha256 \
+                -q "$(cat "$d/nonce.hex")" > /dev/null || { echo "FAIL $d"; exit 1; }
+            n=$((n + 1))
+          done
+          echo "tpm2_checkquote accepted all $n recorded QNX quotes"
       - name: Attestation suite against swtpm
         if: ${{ !cancelled() }}
         timeout-minutes: 15

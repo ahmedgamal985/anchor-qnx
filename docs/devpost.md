@@ -163,6 +163,10 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 - An attacker's rebuilt image is exposed by the firmware's PCR 4 before any of it runs, and the
   verifier still names the implant and the SSH key planted for root; the vehicle data key stays
   locked on it.
+- A subtler attack leaves the boot image untouched, byte for byte, and changes only the disk:
+  the release's data partition rebuilt with QNX's own `mkqnx6fsimg` and one SSH key added.
+  PCR 4 and PCR 9 still match the release; PCR 8 does not, the key is the only difference the
+  verifier names, and the data key, sealed to PCR 8 as well, stays locked.
 - The host predicts the firmware's PCR 4, Anchor's PCR 9 (boot image) and PCR 8 (file
   systems, read straight from the disk image's QNX6 partitions) from the release build alone,
   and the TPM agrees to the bit.
