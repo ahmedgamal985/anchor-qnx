@@ -194,18 +194,36 @@ say "IMAGE built: $(stat -c %s "$IMG/output/ifs.bin") byte IFS"
 { [ "${TAMPER:-0}${ROLLBACK:-0}${SECPOL:-}" = 00 ] && echo release || echo other; } > "$IMG/anchor-build"
 fi
 if [ "${FSATTACK:-0}" = 1 ]; then
-    # The attacker writes one file to the data partition and the disk image back
-    # together, with QNX's own tools: mkqnx6fsimg (the partition) and
-    # mkqnximage's copyimage (the disk). The boot image is not touched.
+    # The attacker rebuilds the data partition with one file more, using QNX's own
+    # mkqnx6fsimg and the release's own build file, and writes it over the data
+    # partition of the disk (the last partition in its MBR). The boot image and
+    # the system partition are not touched.
     cp "$IMG/output/build/data.build" "$IMG/output/build/data-attacker.build"
     printf '%s\n' '[uid=0 gid=0 perms=600] home/root/.ssh/authorized_keys = {' \
         'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAttackerKeyAttackerKeyAttackerKeyAttack attacker@outside' \
         '}' >> "$IMG/output/build/data-attacker.build"
     IFS_SUM=$(sha256sum < "$IMG/output/ifs.bin")
-    TD="$SDP/host/common/mkqnximage"
-    ( cd "$IMG" && mkqnx6fsimg output/build/data-attacker.build output/data.part \
-        && TOOL_DIR="$TD" PATH="$TD:$PATH" copyimage bsd ) > "$OUT/fsattack.log" 2>&1 \
+    { ( cd "$IMG" && mkqnx6fsimg output/build/data-attacker.build output/data-attacker.part ) \
+      && python3 - "$IMG/output/disk-qemu.vmdk" "$IMG/output/data-attacker.part" <<'EOF'
+import os, re, struct, sys
+vmdk, part = sys.argv[1:]
+# mkqnximage writes a monolithicFlat VMDK: a text descriptor naming the raw disk.
+flat = re.search(r'^RW \d+ FLAT "([^"]+)" 0$', open(vmdk, errors="replace").read(), re.M).group(1)
+disk = os.path.join(os.path.dirname(vmdk), flat)
+with open(disk, "r+b") as f:
+    mbr = f.read(512)
+    assert mbr[510:512] == b"\x55\xaa", "no MBR"
+    parts = [struct.unpack_from("<4xB3xII", mbr, 446 + 16 * i) for i in range(4)]
+    kind, start, sectors = max((p for p in parts if p[2]), key=lambda p: p[1])
+    data = open(part, "rb").read()
+    assert kind in (177, 178, 179), "last partition is not QNX6 (type %d)" % kind
+    assert len(data) <= sectors * 512, "new data partition is larger than the old one"
+    f.seek(start * 512); f.write(data)
+print("data partition (type %d, LBA %d, %d sectors) rewritten with %d bytes" % (kind, start, sectors, len(data)))
+EOF
+    } > "$OUT/fsattack.log" 2>&1 \
         || { say "STOP: could not rewrite the data partition"; tail -20 "$OUT/fsattack.log" | tee -a "$SUM"; exit 1; }
+    tail -1 "$OUT/fsattack.log" | sed 's/^/FSATTACK: /' | tee -a "$SUM"
     echo other > "$IMG/anchor-build"
     [ "$(sha256sum < "$IMG/output/ifs.bin")" = "$IFS_SUM" ] \
         || { say "STOP: the boot image changed"; exit 1; }
@@ -372,7 +390,7 @@ done
 sleep 1; pkill -f "$QEMU.*$OUT/tpm/sock" 2>/dev/null; wait $QPID 2>/dev/null
 kill $CPID 2>/dev/null; wait $CPID 2>/dev/null
 tr -d '\r' < "$OUT/console.log" > "$OUT/console.txt"
-say "BOOT took $(( $(date +%s) - start )) s"
+say "BOOT finished: the self-test output is collected from the serial console"
 grep -E "^(---> Anchor|anchor-measure: |tcti-tis: )" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR (PASS|FAIL|   )|^ANCHOR-INFO (system|ability|irq|tabrm holds|file systems)" "$OUT/console.txt" | tee -a "$SUM"
 grep -E "^ANCHOR-SELFTEST-END" "$OUT/console.txt" | tee -a "$SUM" \

@@ -144,7 +144,7 @@ entry per file to the event logs. It reaches the TPM through `/dev/tpm0`, any TC
 - `-S` is file-system mode, for mounted partitions: a symbolic link is measured as the link
   (its target), never followed; a regular file's digest covers its owner, group and permission
   bits (setuid included) with its contents; devices and pipes are never opened. The digest is
-  SHA-256("ANCHOR-FS-1 " | kind | mode & 07777 | uid | gid | SHA-256(data)).
+  SHA-256("ANCHOR-FS-1\0" | kind | mode & 07777 | uid | gid | SHA-256(data)).
 
 The transports (device, TCTI, TCP) live in `apps/common/anchor_tpm.c`, shared with
 `anchor-infer`.
@@ -245,9 +245,13 @@ board's.
 
 ### Sealed secrets
 
-- The vehicle data key is sealed to the PCR values the release pipeline predicted (PCR 4 and
-  PCR 9 with UEFI boot). It opens on the release image; on any other the TPM refuses it, even to
-  root. A setup failure is reported as an error, never as "locked".
+- The vehicle data key is sealed to the PCR values the release pipeline predicted before any
+  device booted: PCR 8 and PCR 9, plus PCR 4 with UEFI boot. The predictions arrive with the
+  verifier's challenge. It opens on the release image with the release's file systems; after a
+  change to either the TPM refuses it, even to root. Two runs test this: an attacker-built image
+  (PCR 4, 8 and 9 differ) and `FSATTACK=1`, which boots the release's boot image byte for byte
+  after only an SSH key was written to the data partition (PCR 4 and 9 match, PCR 8 does not).
+  A setup failure is reported as an error, never as "locked".
 - The AI model's actuator key is sealed to the approved model's PCR 11 value. `anchor-infer`
   reads the model once, extends PCR 11 with the SHA-256 of exactly those bytes (no
   measurement, no inference), runs the unseal command it is given, and only then runs the
