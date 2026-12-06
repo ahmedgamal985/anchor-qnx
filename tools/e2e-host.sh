@@ -310,6 +310,8 @@ drive() {   # $1 = model, $2 = name; a fresh TPM with the actuator key sealed to
         -U "tpm2_unseal -c $W/act.ctx -p pcr:sha256:11 2> $W/unseal-$2.err; r=\$?; tpm2_flushcontext -t > /dev/null 2>&1; exit \$r" \
         -n "$W/session-$2" -c "$W/cmds-$2" "$1" "$M/scenarios.txt" > "$W/infer-$2.txt" 2>&1
     # The TPM signs PCR 11 (the model it recorded) with an AK over a fresh nonce.
+    # No resource manager here: free the unseal's policy session first (0x903).
+    quiet tpm2_flushcontext -l; flush
     { tpm2_createek -c "$W/ek.ctx" -G ecc -u "$W/ek.pub" && flush &&
       tpm2_createak -C "$W/ek.ctx" -c "$W/ak.ctx" -G ecc -g sha256 -s ecdsa -u "$W/ak-$2.pem" -f pem -n "$W/ak.name"; }         > "$W/mquote-$2.err" 2>&1; flush
     head -c 16 /dev/urandom | xxd -p > "$W/mnonce-$2.hex"
