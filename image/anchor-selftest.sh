@@ -93,13 +93,13 @@ dump ekcert.der ekcert.der
 VERIFIER=${ANCHOR_VERIFIER:-10.0.2.2}
 check "challenge fetched from the verifier over the network ($VERIFIER)" \
   "/system/bin/anchor-fetch $VERIFIER 7741 60 > $W/challenge.txt"
-: > $W/cred.hex; : > $W/cred-wrong.hex; : > $W/pcr9.hex; : > $W/pcr8.hex; : > $W/pcr4.hex; : > $W/nonce.hex; cur=$W/cred.hex
+: > $W/cred.hex; : > $W/cred-wrong.hex; : > $W/relkey.hex; : > $W/dkpol.hex; : > $W/dksig.hex; : > $W/nonce.hex; cur=$W/cred.hex
 while read -r line; do
     case "$line" in
         *ANCHOR-CRED-NEXT*) cur=$W/cred-wrong.hex ;;
-        *ANCHOR-PCR9-NEXT*) cur=$W/pcr9.hex ;;
-        *ANCHOR-PCR8-NEXT*) cur=$W/pcr8.hex ;;
-        *ANCHOR-PCR4-NEXT*) cur=$W/pcr4.hex ;;
+        *ANCHOR-RELKEY-NEXT*) cur=$W/relkey.hex ;;
+        *ANCHOR-DKPOL-NEXT*) cur=$W/dkpol.hex ;;
+        *ANCHOR-DKSIG-NEXT*) cur=$W/dksig.hex ;;
         *ANCHOR-NONCE-NEXT*) cur=$W/nonce.hex ;;
         *ANCHOR-CRED-END*)  break ;;
         *) echo "$line" >> $cur ;;
@@ -165,35 +165,38 @@ else
     echo "ANCHOR PASS a challenge made for another TPM's EK cannot be answered"; pass=$((pass+1))
 fi
 
-# Boot-state-bound data key: the vehicle's data key is sealed to the PCR values
-# the release pipeline predicted before any device booted (they arrive with the
-# challenge): PCR 9 (the boot image's files) and PCR 8 (/system, /etc and root's
-# SSH keys after mount). It opens only on a device that booted exactly that image
-# with exactly those file systems; after any change to either, the TPM refuses,
-# even to root. The host judges the outcome. With UEFI boot, PCR 4 (the
-# firmware's measurement of the whole image) is in the policy too, so an image
-# cannot unseal it by faking its own measurements.
-/system/bin/anchor-unhex < $W/pcr9.hex > $W/release-pcr9.bin
-/system/bin/anchor-unhex < $W/pcr8.hex > $W/release-pcr8.bin
-/system/bin/anchor-unhex < $W/pcr4.hex > $W/release-pcr4.bin
-DKPCRS=sha256:9; cp $W/release-pcr9.bin $W/release-pcrs.bin
-if [ -n "$FS_PCR" ] && [ -s $W/release-pcr8.bin ]; then
-    DKPCRS=sha256:$FS_PCR,9; cat $W/release-pcr8.bin $W/release-pcr9.bin > $W/release-pcrs.bin
-fi
-if [ "${FW_PCR4:-0}" = 1 ] && [ -s $W/release-pcr4.bin ]; then
-    DKPCRS=sha256:4,${DKPCRS#sha256:}; cat $W/release-pcr4.bin $W/release-pcrs.bin > $W/release-pcrs4.bin
-    mv $W/release-pcrs4.bin $W/release-pcrs.bin
-fi
-echo "ANCHOR-INFO vehicle data key sealed to $DKPCRS (the release's predicted values)"
-if [ -s $W/release-pcr9.bin ]; then
+# The vehicle's data key, under signed release policies. The factory sealed it
+# into the TPM once (persistent handle 0x81000A01) to TPM2_PolicyAuthorize with the
+# release signing key: the policy names that key, not any PCR value, so a software
+# update never has to reseal it. Each release comes with a policy signed by that
+# key: the release's predicted PCR 9 (boot image), PCR 8 (file systems after
+# mount), PCR 4 with UEFI boot (the firmware's measurement of the image), and
+# "release counter <= this release". The TPM checks the signature
+# (TPM2_VerifySignature) and that the policy holds on this boot; on any other boot
+# state, or on an older release once a newer one has run, it refuses, even to root.
+# The host judges the outcome.
+DKH=0x81000A01
+DKPCRS=sha256:${FS_PCR:+$FS_PCR,}9; [ "${FW_PCR4:-0}" = 1 ] && DKPCRS=sha256:4,${FS_PCR:+$FS_PCR,}9
+echo "ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release $RELEASE's signed policy: $DKPCRS as predicted, release counter <= $RELEASE"
+/system/bin/anchor-unhex < $W/relkey.hex > $W/relkey.pem
+/system/bin/anchor-unhex < $W/dkpol.hex > $W/dkpol.bin
+/system/bin/anchor-unhex < $W/dksig.hex > $W/dksig.bin
+printf '%016x\n' "${RELEASE:-0}" | /system/bin/anchor-unhex > $W/dkrel.bin
+if tpm2_readpublic -c $DKH > /dev/null 2>&1 && [ -s $W/relkey.pem ] && [ -s $W/dkpol.bin ] && [ -n "$RELEASE" ]; then
+    flush
+    rm -f dktk.bin
     # Every setup step must succeed, and "locked" must be the TPM's policy
-    # refusal, not any error: a broken setup is reported as ERROR.
-    if tpm2_createprimary -C o -c prim9.ctx > /dev/null 2>&1 && { flush; true; } &&
-       tpm2_createpolicy --policy-pcr -l $DKPCRS -f $W/release-pcrs.bin -L pol9.dat > /dev/null 2>&1 &&
-       printf 'vehicle-data-key-7' | tpm2_create -C prim9.ctx -L pol9.dat -i- -u dk.pub -r dk.priv > /dev/null 2>&1 &&
-       { flush; true; } && tpm2_load -C prim9.ctx -u dk.pub -r dk.priv -c dk.ctx > /dev/null 2>&1; then
-        flush
-        DKOUT=$(tpm2_unseal -c dk.ctx -p pcr:$DKPCRS 2> $W/unseal.err)
+    # refusal at the unseal, not any error: a broken setup is reported as ERROR.
+    # A signature the TPM does not accept leaves no ticket, and the unseal then
+    # fails its policy check.
+    if tpm2_loadexternal -C o -G rsa -u $W/relkey.pem -c relkey.ctx -n relkey.name > /dev/null 2>&1 &&
+       { flush; true; } && tpm2_startauthsession --policy-session -S dks.ctx > /dev/null 2>&1; then
+        tpm2_verifysignature -c relkey.ctx -g sha256 -m $W/dkpol.bin -s $W/dksig.bin -f rsassa -t dktk.bin > /dev/null 2>&1
+        tpm2_policypcr -S dks.ctx -l $DKPCRS > /dev/null 2>&1
+        tpm2_policynv -S dks.ctx -C o -i $W/dkrel.bin $NVI ule > /dev/null 2>&1
+        tpm2_policyauthorize -S dks.ctx -i $W/dkpol.bin -n relkey.name -t dktk.bin > /dev/null 2>&1
+        DKOUT=$(tpm2_unseal -c $DKH -p session:dks.ctx 2> $W/unseal.err)
+        tpm2_flushcontext dks.ctx > /dev/null 2>&1
         if [ "$DKOUT" = vehicle-data-key-7 ]; then
             echo "ANCHOR-DATAKEY OPEN"
         elif grep -qiE "0x99d|policy" $W/unseal.err; then

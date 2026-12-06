@@ -30,7 +30,7 @@ aarch64le) SUF="-aarch64le"; BIN="$ROOT/build/qnx-aarch64le"
 esac
 # BOOT=uefi (x86_64): the image boots through UEFI firmware with a TPM (OVMF),
 # which measures the whole boot image into PCR 4 before any of it runs. The
-# quote then covers PCR 4 and PCR 9, and the vehicle data key is sealed to both.
+# quote then covers PCR 4 too, and so does the data key's signed release policy.
 BOOT="${BOOT:-direct}"
 FW_PCR4=0
 if [ "$BOOT" = uefi ]; then
@@ -267,7 +267,7 @@ else
     cp "$OUT/allow.json" "$GOLDEN"
 fi
 # The release pipeline predicts PCR 9 of the release image before any device
-# boots it; the device seals the vehicle's data key to that value.
+# boots it; the data key's signed release policy is made of the predictions.
 python3 "$ROOT/host/anchor_allowlist.py" --predict-pcr "$OUT/allow.json" "$OUT/release-pcr9.bin" | tee -a "$SUM"
 # File systems (PCR 8): read straight from the disk image QEMU is about to boot
 # (its QNX6 partitions), before any device has run it.
@@ -326,24 +326,45 @@ pkill -f "swtpm socket --tpm2 --tpmstate dir=$OUT/tpm" 2>/dev/null
 # A TPM as it leaves the factory: EK certificate signed by the "manufacturer" CA.
 mapfile -t CA_CERTS < <(bash "$ROOT/tools/make-tpm-state.sh" "$OUT/tpm" "$OUT/ca")
 [ ${#CA_CERTS[@]} -eq 2 ] || { say "STOP: could not create the TPM state with an EK certificate"; exit 1; }
-if [ "${ROLLBACK:-0}" = 1 ]; then
-    # This TPM has been through release 2: its release counter says so.
-    T=swtpm:host=127.0.0.1,port=2341
-    swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --server type=tcp,port=2341 --ctrl type=tcp,port=2342 \
-        --flags not-need-init,startup-clear --daemon
-    sleep 0.5
-    TPM2TOOLS_TCTI=$T tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" \
-        0x01800A00 > /dev/null 2>&1
-    for _ in 1 2 3 4; do
-        c=$(TPM2TOOLS_TCTI=$T tpm2_nvread -C o -s 8 0x01800A00 2>/dev/null | od -An -v -tu1 | awk '{for (i = 1; i <= NF; i++) v = v * 256 + $i} END {print v + 0}')
-        [ "$c" -ge 2 ] && break
-        TPM2TOOLS_TCTI=$T tpm2_nvincrement -C o 0x01800A00 > /dev/null 2>&1
-    done
-    TPM2TOOLS_TCTI=$T tpm2_shutdown > /dev/null 2>&1
-    swtpm_ioctl --tcp 127.0.0.1:2342 -s > /dev/null 2>&1
-    sleep 0.5
-    say "ROLLBACK: this TPM's release counter is ${c:-?} (the device ran release 2); it now boots genuine release 1"
+# The factory and the release pipeline, before the device boots:
+#  - the TPM's release counter starts at the release installed at the factory
+#    (1); a TPM that has already run release 2 (ROLLBACK=1) has it at 2;
+#  - the vehicle data key is sealed into the TPM once, to TPM2_PolicyAuthorize
+#    with the release signing key (tools/anchor-dk.sh): no PCR value is in it;
+#  - the release pipeline signs this release's data-key policy: its predicted
+#    PCR values and "release counter <= this release". The device gets the key's
+#    public half, the policy and the signature with the verifier's challenge.
+T=swtpm:host=127.0.0.1,port=2341
+swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --server type=tcp,port=2341 --ctrl type=tcp,port=2342 \
+    --flags not-need-init,startup-clear --daemon
+sleep 0.5
+NVI=0x01800A00; START=1; [ "${ROLLBACK:-0}" = 1 ] && START=2
+TPM2TOOLS_TCTI=$T tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" \
+    $NVI > /dev/null 2>&1
+for _ in 1 2 3 4; do
+    c=$(TPM2TOOLS_TCTI=$T tpm2_nvread -C o -s 8 $NVI 2>/dev/null | od -An -v -tu1 | awk '{for (i = 1; i <= NF; i++) v = v * 256 + $i} END {print v + 0}')
+    [ "$c" -ge "$START" ] && break
+    TPM2TOOLS_TCTI=$T tpm2_nvincrement -C o $NVI > /dev/null 2>&1
+done
+openssl genrsa -out "$OUT/release-signing-key.pem" 2048 2> /dev/null
+openssl rsa -in "$OUT/release-signing-key.pem" -pubout -out "$OUT/release-signing-key.pub.pem" 2> /dev/null
+printf 'vehicle-data-key-7' > "$OUT/dk-secret.bin"
+DKSEL=sha256:8,9; cat "$OUT/release-pcr8.bin" "$OUT/release-pcr9.bin" > "$OUT/dk-pcrs.bin"
+if [ "$BOOT" = uefi ]; then
+    DKSEL=sha256:4,8,9; cat "$OUT/release-pcr4.bin" "$OUT/release-pcr8.bin" "$OUT/release-pcr9.bin" > "$OUT/dk-pcrs.bin"
 fi
+rm -f "$OUT/dk-policy.bin" "$OUT/dk-policy.sig"
+TPM2TOOLS_TCTI=$T bash "$ROOT/tools/anchor-dk.sh" seal "$OUT/release-signing-key.pub.pem" 0x81000A01 \
+    "$OUT/dk-secret.bin" > "$OUT/factory.log" 2>&1 &&
+TPM2TOOLS_TCTI=$T bash "$ROOT/tools/anchor-dk.sh" sign "$OUT/release-signing-key.pem" "$DKSEL" "$OUT/dk-pcrs.bin" \
+    $NVI "$RELEASE" "$OUT/dk-policy.bin" "$OUT/dk-policy.sig" >> "$OUT/factory.log" 2>&1
+TPM2TOOLS_TCTI=$T tpm2_shutdown > /dev/null 2>&1
+swtpm_ioctl --tcp 127.0.0.1:2342 -s > /dev/null 2>&1
+sleep 0.5
+[ -s "$OUT/dk-policy.sig" ] || { say "STOP: the factory could not seal the data key"; cat "$OUT/factory.log" | tee -a "$SUM"; exit 1; }
+say "FACTORY: vehicle data key sealed once to the release signing key (TPM2_PolicyAuthorize, no PCR value); release counter ${c:-?}"
+say "RELEASE PIPELINE: data-key policy of release $RELEASE signed ($DKSEL as predicted, release counter <= $RELEASE)"
+[ "${ROLLBACK:-0}" = 1 ] && say "ROLLBACK: this TPM's release counter is ${c:-?} (the device ran release 2); it now boots genuine release 1"
 swtpm socket --tpm2 --tpmstate dir="$OUT/tpm" --ctrl type=unixio,path="$OUT/tpm/sock" \
     --terminate --daemon --log file="$OUT/swtpm.log"
 for _ in $(seq 50); do [ -S "$OUT/tpm/sock" ] && break; sleep 0.1; done
@@ -563,7 +584,7 @@ $V --nonce "00$NONCE" --log "$D/events.bin" > "$OUT/verify-replay.txt" 2>&1
 grep -q "FAIL  quote is fresh" "$OUT/verify-replay.txt" \
     && say "HOST PASS replayed QNX quote is rejected" || say "HOST FAIL replay not caught"
 
-# Boot-state-bound data key, judged from the host.
+# The vehicle data key under the release's signed policy, judged from the host.
 DK=$(grep -o "ANCHOR-DATAKEY [A-Z]*" "$OUT/console.txt" | head -1 | cut -d' ' -f2)
 if [ "${TAMPER:-0}" = 1 ]; then
     [ "$DK" = LOCKED ] && say "HOST PASS the vehicle data key stays locked on the tampered image" \
@@ -584,8 +605,15 @@ else
     else
         say "HOST FAIL the predicted PCR 8 and PCR 9 do not match the quote"
     fi
-    [ "$DK" = OPEN ] && say "HOST PASS the vehicle data key, sealed to the release boot state, opens" \
-        || say "HOST FAIL data key on the release image: ${DK:-no result}"
+    if [ "${ROLLBACK:-0}" = 1 ]; then
+        # Release 1's own signed policy holds for its PCRs, but asks for a release
+        # counter of at most 1: the TPM has run release 2.
+        [ "$DK" = LOCKED ] && say "HOST PASS the vehicle data key stays locked: release 1's signed policy needs a release counter of at most 1" \
+            || say "HOST FAIL data key after the rollback: ${DK:-no result}"
+    else
+        [ "$DK" = OPEN ] && say "HOST PASS the vehicle data key, sealed at the factory before this release existed, opens with the release's signed policy" \
+            || say "HOST FAIL data key on the release image: ${DK:-no result}"
+    fi
 fi
 
 

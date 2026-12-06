@@ -9,12 +9,12 @@ sends them as hex lines:
     <challenge encrypted to the device's EK, bound to the AK's name>
     ANCHOR-CRED-NEXT
     <the same, encrypted to another TPM's EK; must not open>
-    ANCHOR-PCR9-NEXT
-    <the PCR 9 value the release pipeline predicted for the release image>
-    ANCHOR-PCR8-NEXT
-    <the PCR 8 value predicted for the release's file systems (read from its disk image)>
-    ANCHOR-PCR4-NEXT
-    <with UEFI boot: the PCR 4 value predicted for the release image>
+    ANCHOR-RELKEY-NEXT
+    <the release signing key's public key (PEM); the factory sealed the data key to it>
+    ANCHOR-DKPOL-NEXT
+    <this release's data-key policy: its predicted PCR values, release counter <= release>
+    ANCHOR-DKSIG-NEXT
+    <the release pipeline's signature over that policy>
     ANCHOR-NONCE-NEXT
     <a fresh nonce for the quote, made when the device connects>
     ANCHOR-CRED-END
@@ -73,9 +73,9 @@ def challenge():
     def blob(n):
         return open(p(n), "rb").read() if os.path.exists(p(n)) else b""
     return (hexlines(good) + "ANCHOR-CRED-NEXT\n" + hexlines(wrong)
-            + "ANCHOR-PCR9-NEXT\n" + hexlines(blob("release-pcr9.bin"))
-            + "ANCHOR-PCR8-NEXT\n" + hexlines(blob("release-pcr8.bin"))
-            + "ANCHOR-PCR4-NEXT\n" + hexlines(blob("release-pcr4.bin"))
+            + "ANCHOR-RELKEY-NEXT\n" + hexlines(blob("release-signing-key.pub.pem"))
+            + "ANCHOR-DKPOL-NEXT\n" + hexlines(blob("dk-policy.bin"))
+            + "ANCHOR-DKSIG-NEXT\n" + hexlines(blob("dk-policy.sig"))
             + "ANCHOR-NONCE-NEXT\n" + nonce + "\n" + "ANCHOR-CRED-END\n")
 
 

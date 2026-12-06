@@ -31,6 +31,10 @@
 #      added to a program and an SSH key planted for root.
 #  15. saves what a device sent as an evidence bundle and re-verifies it later
 #      with no TPM (tools/anchor-replay.py): release TRUSTED, planted key not.
+#  16. keeps a data key sealed once to the release signing key
+#      (TPM2_PolicyAuthorize): it opens with each release's signed policy across
+#      an update, never resealed, and stays locked for an older release once a
+#      newer one has run, for a policy signed by another key, and on other PCRs.
 # Exit 0 only if every check behaves as expected.
 #
 # Needs: gcc, swtpm, swtpm-tools, tpm2-tools, openssl, python3-cryptography.
@@ -525,6 +529,56 @@ if fs_boot "$N15"; then
         && ok "report page lists the file systems file by file and names the planted key" || bad "file-system report"
 else
     bad "file-system measurement failed to run (tamper)"; cat "$W/fs-measure.txt"
+fi
+
+# 16. The vehicle data key under signed release policies (tools/anchor-dk.sh):
+#     sealed once to TPM2_PolicyAuthorize with the release signing key, then
+#     opened with whichever release policy that key signed, on the device the
+#     same way as image/anchor-selftest.sh does it.
+start_tpm
+DKNV=0x01800A00; DKH=0x81000A01
+quiet tpm2_nvdefine -C o -s 8 -a "nt=counter|ownerwrite|authwrite|ownerread|authread|no_da" $DKNV
+quiet tpm2_nvincrement -C o $DKNV                       # the factory installed release 1
+openssl genrsa -out "$W/rel.pem" 2048 2> /dev/null; openssl rsa -in "$W/rel.pem" -pubout -out "$W/rel.pub.pem" 2> /dev/null
+openssl genrsa -out "$W/other.pem" 2048 2> /dev/null
+printf 'vehicle-data-key-7' > "$W/dk.secret"
+"$W/anchor-measure" -q -t 127.0.0.1:$PORT -p 16 -l "$W/dk-boot.jsonl" "$W/image/procnto" > /dev/null 2>&1
+quiet tpm2_pcrread -o "$W/dk-pcr16.bin" sha256:16
+dk_sign() {     # $1 = release, $2 = signing key -> $W/dk-$1.pol, $W/dk-$1.sig
+    bash "$ROOT/tools/anchor-dk.sh" sign "$2" sha256:16 "$W/dk-pcr16.bin" $DKNV "$1" "$W/dk-$1.pol" "$W/dk-$1.sig"
+}
+dk_open() {     # $1 = release whose signed policy the device uses; prints OPEN, LOCKED or ERROR
+    rm -f "$W/dk.tk"
+    python3 -c 'import sys; open(sys.argv[1], "wb").write(int(sys.argv[2]).to_bytes(8, "big"))' "$W/dk-rel.bin" "$1"
+    quiet tpm2_loadexternal -C o -G rsa -u "$W/rel.pub.pem" -c "$W/dk-key.ctx" -n "$W/dk-key.name"; flush
+    quiet tpm2_verifysignature -c "$W/dk-key.ctx" -g sha256 -m "$W/dk-$1.pol" -s "$W/dk-$1.sig" -f rsassa -t "$W/dk.tk"; flush
+    quiet tpm2_startauthsession --policy-session -S "$W/dk-s.ctx"
+    quiet tpm2_policypcr -S "$W/dk-s.ctx" -l sha256:16
+    quiet tpm2_policynv -S "$W/dk-s.ctx" -C o -i "$W/dk-rel.bin" $DKNV ule
+    quiet tpm2_policyauthorize -S "$W/dk-s.ctx" -i "$W/dk-$1.pol" -n "$W/dk-key.name" -t "$W/dk.tk"
+    local s; s=$(tpm2_unseal -c $DKH -p session:"$W/dk-s.ctx" 2> "$W/dk-unseal.err")
+    quiet tpm2_flushcontext "$W/dk-s.ctx"; flush
+    if [ "$s" = vehicle-data-key-7 ]; then echo OPEN
+    elif grep -qiE '0x99d|policy' "$W/dk-unseal.err"; then echo LOCKED
+    else echo ERROR; fi
+}
+if bash "$ROOT/tools/anchor-dk.sh" seal "$W/rel.pub.pem" $DKH "$W/dk.secret" && dk_sign 1 "$W/rel.pem" && dk_sign 2 "$W/rel.pem"; then
+    [ "$(dk_open 1)" = OPEN ] && ok "data key sealed once to the release signing key opens with release 1's signed policy" \
+        || bad "data key with release 1's policy: $(cat "$W/dk-unseal.err")"
+    quiet tpm2_nvincrement -C o $DKNV                   # the device installs release 2
+    [ "$(dk_open 2)" = OPEN ] && ok "after the update to release 2 it opens with release 2's signed policy, never resealed" \
+        || bad "data key after the update: $(cat "$W/dk-unseal.err")"
+    [ "$(dk_open 1)" = LOCKED ] && ok "release 1's signed policy no longer opens it once release 2 has run (rollback)" \
+        || bad "data key after a rollback to release 1"
+    dk_sign 2 "$W/other.pem"                            # a policy signed by any other key
+    r1=$(dk_open 2); dk_sign 2 "$W/rel.pem"
+    quiet tpm2_pcrextend 16:sha256=0000000000000000000000000000000000000000000000000000000000000001
+    r2=$(dk_open 2)
+    [ "$r1" = LOCKED ] && [ "$r2" = LOCKED ] \
+        && ok "a policy signed by another key, or a changed PCR value, cannot open it" \
+        || bad "data key with a forged policy ($r1) or a changed PCR ($r2)"
+else
+    bad "factory sealing or release signing failed"
 fi
 
 # 6. Fail closed: no TPM reachable, the launch is refused.
