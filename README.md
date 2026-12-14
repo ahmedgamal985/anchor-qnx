@@ -9,7 +9,8 @@ on its board, and keeps its keys locked when anything was changed.
 **Demo video (2:59, English captions):** [youtu.be/z4MToElzh94](https://youtu.be/z4MToElzh94).
 Every terminal line in it is copied from the logs in [docs/evidence/](docs/evidence/).
 **Fleet page:** [the 13 recorded QNX devices and their attestation reports](https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/),
-re-verified offline in CI. **Codelab:** [TPM root of trust on QNX](codelab/tpm-root-of-trust-qnx/tpm-root-of-trust-qnx.md).
+re-verified offline in CI. **Codelab:** [TPM root of trust on QNX](codelab/tpm-root-of-trust-qnx/tpm-root-of-trust-qnx.md),
+submitted to QNX's codelab site in [qnx/codelabs#155](https://github.com/qnx/codelabs/pull/155).
 
 **A TPM 2.0 root of trust for QNX OS 8.0.** Anchor connects QNX's own TPM software stack
 (the TPM resource manager `tabrm`, the tss2 libraries and `tpm2-tools`) to a TPM 2.0 chip
