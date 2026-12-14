@@ -2,7 +2,8 @@
 
 <!-- Notes for the submitter, not for the page: the tagline is 131 characters
 (Devpost allows 200). Gallery: the eight PNGs from the video build. Video: https://youtu.be/z4MToElzh94
-(public, English captions). Try it out: the GitHub repository and the codelab. -->
+(public, English captions). Try it out: https://github.com/ahmedgamal985/anchor-qnx and
+https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/ and https://github.com/qnx/codelabs/pull/155. -->
 
 **Tagline:** A TPM 2.0 root of trust for QNX OS 8.0: measured boot from UEFI firmware, remote
 attestation, and AI models that cannot be swapped.
@@ -199,6 +200,9 @@ exactly the release's files).
 - The host predicts the firmware's PCR 4, Anchor's PCR 9 (boot image) and PCR 8 (file
   systems, read straight from the disk image's QNX6 partitions) from the release build alone,
   and the TPM agrees to the bit.
+- A codelab that takes a QNX developer through the whole chain in QEMU, with no TPM hardware,
+  submitted to QNX's own codelab site (https://github.com/qnx/codelabs/pull/155) and rendered
+  and tested with that site's tools in our CI.
 
 ## How we used AI
 
