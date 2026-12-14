@@ -12,13 +12,18 @@ attestation, and AI models that cannot be swapped.
 
 ## For judges: the 3-minute path
 
+Anchor gives QNX 8.0 two device drivers for TPM 2.0 chips (QNX's Driver Development Kit has no
+TPM library, so both are built on QNX's resource-manager framework) and uses the chip for
+measured boot, remote attestation and keys that only the release image can open. Everything
+runs on QNX 8.0 in QEMU with a software TPM (swtpm); it has not yet run on a physical TPM board.
+
 1. **Watch** [the attacker's image caught before it runs](https://youtu.be/z4MToElzh94?t=0),
    [the attack named file by file](https://youtu.be/z4MToElzh94?t=83) and
    [the backdoored AI model refused the brakes](https://youtu.be/z4MToElzh94?t=107). Every terminal line in the video is
    copied from a recorded QNX 8.0 run.
 2. **Open [the fleet page](https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/):** 13
-   recorded QNX 8.0 devices on x86_64 and 64-bit Arm, 6 TRUSTED and 7 NOT TRUSTED, each with the
-   verifier's report naming exactly what changed.
+   recorded QNX 8.0 devices (QEMU with a software TPM) on x86_64 and 64-bit Arm, 6 TRUSTED and
+   7 NOT TRUSTED, each with the verifier's report naming exactly what changed.
 3. **Check it yourself without QNX or a TPM:** `python3 tools/anchor-replay.py` in the repository
    re-verifies all 13 devices' signed TPM quotes and event logs in seconds.
 4. **Follow [the codelab](https://ahmedgamal985.github.io/anchor-qnx/codelab/tpm-root-of-trust-qnx/),**
@@ -78,7 +83,8 @@ the EU AI Act all ask for integrity of software and configuration (clauses and d
   loader records every model it loads; swap the model and the verifier names the backdoored
   file.
 - **Two architectures, really run.** Every scenario boots and passes on QNX 8.0 for x86_64
-  (direct and UEFI boot) and 64-bit Arm.
+  (direct and UEFI boot); the release image, the attacker's image, rollback and secure mode also
+  pass on 64-bit Arm (direct boot).
 - **Tested like a driver, not a demo.** Unit tests against a register-level TPM simulator with
   injectable faults, mutation testing, libFuzzer playing a hostile chip, and every claim backed
   by a recorded QNX log anyone can re-verify offline.
@@ -251,7 +257,7 @@ exactly the release's files).
   alone cannot find a backdoor but the TPM can keep it away from the brakes and the verifier can
   name it.
 - We built Anchor with an AI coding assistant (Claude Code) and had the code reviewed three times
-  by independent adversarial reviewers, the last of them reading it as a judge would. Every finding, from an incomplete-log check to a
+  by separate AI reviewers reading it as an attacker would. Every finding, from an incomplete-log check to a
   replayable actuator command, has a test (listed in the README).
 
 ## What we learned

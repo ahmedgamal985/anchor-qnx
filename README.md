@@ -45,9 +45,12 @@ on top of it.
 
 Everything runs on QNX 8.0 in QEMU with a software TPM (swtpm) behind QEMU's `tpm-tis` device,
 booted either directly or through UEFI firmware with TPM support (OVMF), so it can be built
-and tested without a TPM board. The whole system also runs on 64-bit Arm.
+and tested without a TPM board. The release image, the attacker's image, rollback and secure
+mode also run on 64-bit Arm (direct boot; Arm has no UEFI boot here, see the limitations).
 
-Built for the QNX Global Hackathon 2026, Low-level Software category.
+Built for the QNX Global Hackathon 2026, Low-level Software category: two QNX device drivers
+for TPM 2.0 chips. QNX's Driver Development Kit has no TPM library, so both are built directly on
+QNX's resource-manager framework.
 
 ### In 60 seconds
 
@@ -59,7 +62,7 @@ Built for the QNX Global Hackathon 2026, Low-level Software category.
 | Genuine older release | **NOT TRUSTED**: the TPM's counter says release 2 already ran; release 1's own signed policy no longer opens the data key | [qnx-uefi-rollback.txt](docs/evidence/qnx-uefi-rollback.txt) |
 | Backdoored AI model (tests as well: 383/400 vs 381/400) | TPM refuses the actuator key; the brake controller rejects its commands; the remote verifier names `brake-backdoor.anm`: **NOT TRUSTED** | [qnx-secure.txt](docs/evidence/qnx-secure.txt) |
 | Whole system under a QNX security policy, booted through UEFI firmware | 65/65; only the model loader may reach the TPM, and root in a confined type cannot reach it, stop `tabrm` or read its memory (64/64 with direct boot) | [qnx-uefi-secure.txt](docs/evidence/qnx-uefi-secure.txt) |
-| All of it on 64-bit Arm | 53/53, 53/53, 53/53, 64/64 | [qnx-arm-*.txt](docs/evidence/) |
+| On 64-bit Arm (direct boot): release, attacker's image, rollback, secure mode | 53/53, 53/53, 53/53, 64/64 | [qnx-arm-*.txt](docs/evidence/) |
 | Re-check all 13 recorded devices yourself, no QNX or TPM needed | `python3 tools/anchor-replay.py`: 6 TRUSTED and 7 NOT TRUSTED, each as expected, and each device's AI model named from its PCR 11 quote, in seconds; tpm2-tools' own `tpm2_checkquote` accepts every recorded quote | [fleet page](docs/evidence/fleet/index.html) |
 
 ## Why
@@ -384,11 +387,11 @@ bash tools/e2e-host.sh
 
 # 4. The full system on QNX OS 8.0 (needs the QNX SDP 8.0 in ~/qnx800; a free
 #    non-commercial license works)
-BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 51 checks
+BOOT=uefi bash tools/qnx-e2e.sh              # through UEFI firmware with a TPM: 54 checks
 BOOT=uefi TAMPER=1 bash tools/qnx-e2e.sh     # attacker-built image, must be NOT TRUSTED
 BOOT=uefi ROLLBACK=1 bash tools/qnx-e2e.sh   # genuine older release, must be NOT TRUSTED
 BOOT=uefi FSATTACK=1 bash tools/qnx-e2e.sh   # after the release run: key planted on its disk only
-bash tools/qnx-e2e.sh                        # direct boot: 50 checks
+bash tools/qnx-e2e.sh                        # direct boot: 53 checks
 SECPOL=secure bash tools/qnx-e2e.sh          # whole system under a QNX security policy
 ARCH=aarch64le bash tools/qnx-e2e.sh         # the same on 64-bit Arm (QEMU virt board)
 
