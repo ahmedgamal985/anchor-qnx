@@ -3,7 +3,7 @@
   "format": "html",
   "prefix": "https://storage.googleapis.com",
   "mainga": "UA-49880327-14",
-  "updated": "2026-12-14T16:07:09Z",
+  "updated": "2026-12-14T20:19:12Z",
   "id": "tpm-root-of-trust-qnx",
   "duration": 75,
   "title": "Give QNX 8.0 a TPM Root of Trust: Measured Boot and Remote Attestation in QEMU",

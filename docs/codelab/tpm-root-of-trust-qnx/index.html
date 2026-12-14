@@ -54,7 +54,7 @@
 <ul>
 <li>An x86_64 Linux host, Ubuntu 24.04 tested (8 GB of RAM, KVM helps but is not required)</li>
 <li>The QNX SDP 8.0 installed in <code>~/qnx800</code>. A free non-commercial license works; see <a href="https://qnx.github.io/codelabs/get-non-commercial-qnx-license/" target="_blank">Get a non-commercial QNX license</a>.</li>
-<li>About an hour. Each QEMU run takes a few minutes.</li>
+<li>About 75 minutes. Each QEMU run takes a few minutes.</li>
 </ul>
 <p>No TPM hardware is needed: QEMU emulates the TPM&#39;s register interface (<code>tpm-tis</code>) and <a href="https://github.com/stefanberger/swtpm" target="_blank">swtpm</a> plays the chip.</p>
 
@@ -167,7 +167,8 @@ waitfor /dev/tpmrm0 10
 <li><code>-b</code> writes a TCG crypto-agile binary event log, the format <code>tpm2_eventlog</code> reads.</li>
 <li><code>-k</code> measures the kernel in <strong>ELF read-only mode</strong>.</li>
 </ul>
-<p>Positive : Why <code>-k</code>? QNX&#39;s start-up code fills in the kernel&#39;s writable data at every boot. Hash the whole <code>procnto</code> file and its value changes on every boot of the same image. Anchor hashes the ELF header, the program headers and every read-only segment instead: the code cannot change without the measurement changing.</p>
+<aside class="special"><p><strong>Why </strong><strong><code>-k</code></strong><strong>?</strong> QNX&#39;s start-up code fills in the kernel&#39;s writable data at every boot. Hash the whole <code>procnto</code> file and its value changes on every boot of the same image. Anchor hashes the ELF header, the program headers and every read-only segment instead: the code cannot change without the measurement changing. </p>
+</aside>
 <p>The release pipeline does the same on the host (<code>host/anchor_allowlist.py</code>) from the IFS alone, so it can <strong>predict</strong> PCR 9 before any device boots.</p>
 <p>The boot image is only half of the system. The other half lives on the disk, where an attacker with the disk on a bench can write without touching the boot image. Open <code>image/local/snippets/startup_postfs.custom</code>: mkqnximage runs it right after the QNX6 file systems are mounted, before any program on them starts. Anchor measures root&#39;s SSH directory, the device&#39;s <code>/etc</code> (on the data partition, <code>/data/var/etc</code>) and all of <code>/system</code> there, into PCR 8, through <code>tabrm</code>:</p>
 <pre><code language="language-sh" class="language-sh">/proc/boot/anchor-measure -q -S -r -L /proc/boot/libtcti_tabrm.so.1 -p 8 -l /dev/shmem/anchor-events.jsonl -b /dev/shmem/anchor-events.bin /data/home/root/.ssh /data/var/etc /system
@@ -279,7 +280,8 @@ UNKNOWN  /data/home/root/.ssh/authorized_keys  1a198d0f9c512ee427ba1ed96141841e7
 NOT TRUSTED
 </code></pre>
 <p class="image-container"><img alt="Attestation report of the attacker&amp;rsquo;s image" src="img/369681f8627e5283.png"></p>
-<p>Negative : PCR 4 matters. Without measuring firmware (direct <code>-kernel</code> boot), a rebuilt image could also change the code that measures it and report the release values. The firmware measures the whole image before any of it runs, so the attacker&#39;s image fails at PCR 4 whatever it does afterwards.</p>
+<aside class="warning"><p><strong>PCR 4 matters.</strong> Without measuring firmware (direct <code>-kernel</code> boot), a rebuilt image could also change the code that measures it and report the release values. The firmware measures the whole image before any of it runs, so the attacker&#39;s image fails at PCR 4 whatever it does afterwards. </p>
+</aside>
 <p>The vehicle data key opens only under a policy the release signing key signed: the release&#39;s predicted PCR 4, PCR 8 and PCR 9 (more on that in &#34;Keep the data key across updates&#34;). On this image <code>tpm2_unseal</code> fails, even for root:</p>
 <pre><code>HOST PASS the vehicle data key stays locked on the tampered image
 </code></pre>
@@ -355,7 +357,8 @@ HOST PASS the vehicle data key, sealed at the factory before this release existe
 <pre><code>ANCHOR-INFO vehicle data key: sealed once at the factory to the release signing key; release 1&#39;s signed policy: sha256:4,8,9 as predicted, release counter &lt;= 1
 HOST PASS the vehicle data key stays locked: release 1&#39;s signed policy needs a release counter of at most 1
 </code></pre>
-<p>Negative : Whoever holds the release signing key can sign a policy that opens the data key. Keep it offline, like any code-signing key. The e2e script makes a fresh one per run.</p>
+<aside class="warning"><p><strong>Guard the signing key.</strong> Whoever holds the release signing key can sign a policy that opens the data key. Keep it offline, like any code-signing key. The e2e script makes a fresh one per run. </p>
+</aside>
 
 
       </google-codelab-step>
@@ -399,7 +402,8 @@ UNKNOWN  /system/etc/anchor/models/brake-backdoor.anm  ece54cc486bb1894d5b8cd4c1
 NOT TRUSTED
 </code></pre>
 <p>Testing could not have caught the backdoor: it scores 383/400 to the approved model&#39;s 381. The TPM catches it because it is not the approved model&#39;s bytes, and the remote verifier names <code>brake-backdoor.anm</code> from the signed PCR 11 quote, without trusting anything the device says.</p>
-<p>Positive : A fair test. Before the backdoored model loads, the self-test seals the key to the PCR 11 value that loading the <em>approved</em> model at that moment would produce (<code>anchor-infer -E</code>). The model is the only difference.</p>
+<aside class="special"><p><strong>A fair test.</strong> Before the backdoored model loads, the self-test seals the key to the PCR 11 value that loading the <em>approved</em> model at that moment would produce (<code>anchor-infer -E</code>). The model is the only difference. </p>
+</aside>
 <p>But a process that can reach the TPM could extend PCR 11 with the approved digest itself and then load another model. The next step closes that.</p>
 
 
