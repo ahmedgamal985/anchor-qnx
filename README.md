@@ -13,6 +13,8 @@ re-verified offline in CI. **Codelab:** [TPM root of trust on QNX](https://ahmed
 (rendered with QNX's codelab tooling; [Markdown source](codelab/tpm-root-of-trust-qnx/tpm-root-of-trust-qnx.md)),
 submitted to QNX's codelab site in [qnx/codelabs#155](https://github.com/qnx/codelabs/pull/155).
 
+![How Anchor works: firmware, Anchor and the model loader record into the TPM; a remote verifier checks a signed quote; keys sealed in the TPM open only for the release image and the approved AI model](docs/img/anchor-overview.png)
+
 **A TPM 2.0 root of trust for QNX OS 8.0.** Anchor connects QNX's own TPM software stack
 (the TPM resource manager `tabrm`, the tss2 libraries and `tpm2-tools`) to a TPM 2.0 chip
 through the standard TIS interface, then uses it for what a safety-critical device needs:
@@ -46,8 +48,6 @@ booted either directly or through UEFI firmware with TPM support (OVMF), so it c
 and tested without a TPM board. The whole system also runs on 64-bit Arm.
 
 Built for the QNX Global Hackathon 2026, Low-level Software category.
-
-![How Anchor works: firmware, Anchor and the model loader record into the TPM; a remote verifier checks a signed quote; keys sealed in the TPM open only for the release image and the approved AI model](docs/img/anchor-overview.png)
 
 ### In 60 seconds
 
