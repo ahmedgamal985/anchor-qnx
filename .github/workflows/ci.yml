@@ -141,7 +141,7 @@ jobs:
           go-version: stable
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Render the codelab with claat as qnx/codelabs does, and run that repository's tests
         run: |
           bash tools/codelab-check.sh | tee /tmp/codelab.txt
