@@ -1,0 +1,25 @@
+{
+  "environment": "web",
+  "format": "html",
+  "prefix": "https://storage.googleapis.com",
+  "mainga": "UA-49880327-14",
+  "updated": "2026-12-14T16:07:09Z",
+  "id": "tpm-root-of-trust-qnx",
+  "duration": 75,
+  "title": "Give QNX 8.0 a TPM Root of Trust: Measured Boot and Remote Attestation in QEMU",
+  "authors": "Ahmed Gamal",
+  "summary": "Connect QNX’s own TPM stack to a TPM 2.0 chip, measure the boot image and the file systems from UEFI firmware up, and let a remote verifier decide whether the device runs exactly the release. No TPM hardware needed.",
+  "source": "./markdown/tpm-root-of-trust-qnx/tpm-root-of-trust-qnx.md",
+  "theme": "",
+  "status": [
+    "published"
+  ],
+  "category": [
+    "security"
+  ],
+  "tags": [
+    "intermediate"
+  ],
+  "feedback": "https://github.com/ahmedgamal985/anchor-qnx/issues",
+  "url": "tpm-root-of-trust-qnx"
+}

@@ -10,6 +10,45 @@ attestation, and AI models that cannot be swapped.
 
 **Category:** Low-level Software
 
+## For judges: the 3-minute path
+
+1. **Watch** the attacker's image caught before it runs (https://youtu.be/z4MToElzh94?t=0), the
+   attack named file by file (https://youtu.be/z4MToElzh94?t=83) and the backdoored AI model
+   refused the brakes (https://youtu.be/z4MToElzh94?t=107). Every terminal line in the video is
+   copied from a recorded QNX 8.0 run.
+2. **Open the fleet page** (https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/): 13
+   recorded QNX 8.0 devices on x86_64 and 64-bit Arm, 6 TRUSTED and 7 NOT TRUSTED, each with the
+   verifier's report naming exactly what changed.
+3. **Check it yourself without QNX or a TPM:** `python3 tools/anchor-replay.py` in the repository
+   re-verifies all 13 devices' signed TPM quotes and event logs in seconds.
+4. **Follow the codelab** (https://ahmedgamal985.github.io/anchor-qnx/codelab/tpm-root-of-trust-qnx/),
+   rendered with QNX's own codelab tooling and submitted to https://github.com/qnx/codelabs/pull/155.
+
+## QNX-specific technologies, and where each one is used
+
+- **Microkernel:** the TPM driver is an ordinary process, running as a non-root user that can map
+  only the TPM's 20 KB register window; the self-test kills QNX's TPM resource manager, restarts
+  it and shows the evidence is still in the chip.
+- **Resource managers:** `qnx/devtpm-tis/devtpm_tis.c` serves `/dev/tpm0` with `resmgr_attach()`,
+  `iofunc_*`, `iofunc_notify()` and `mmap_device_memory()`; Anchor's TCTI module
+  (`qnx/tcti-tis/tcti_tis.c`) plugs into QNX's own TPM resource manager, `tabrm`.
+- **Native message passing:** every TPM command from an application reaches `tabrm` as a QNX
+  message over `/dev/tpmrm0`, and the security policy decides per channel who may connect.
+- **Startup and boot customization:** `mkqnximage` snippets start `tabrm` from the boot image's
+  start-up script and measure every IFS file into PCR 9 before the system partition exists
+  (`image/anchor-boot.sh`); a post-mount snippet measures `/system`, `/etc` and root's SSH keys
+  into PCR 8 before any of their programs run; UEFI firmware measures the whole IFS into PCR 4
+  (video 0:30 to 1:04).
+- **Real-time services:** TPM waits block on the TPM's interrupt with QNX 8.0's
+  `InterruptAttachThread()` and `InterruptWait()`, bounded with `CLOCK_MONOTONIC`
+  (`qnx/common/tis_irq.h`); the TPM is never in the control loop (max 1.5 ms per AI decision).
+- **Security policies:** `image/secpol/anchor.secpol`, generated with `secpolgenerate` and
+  compiled with `secpolcompile`; the whole system runs under `mkqnximage --secpol=secure`, and a
+  root process in a confined type cannot reach the TPM, take another type or signal `tabrm`
+  (video 2:19).
+- **QNX tools:** `qcc`, `mkifs`/`dumpifs` (the host predicts PCR 9 from the exact boot image),
+  `mkqnx6fsimg` (the disk-only attack), `pidin` and `procmgr_ability()`.
+
 ## Inspiration
 
 A car, a robot or an infusion pump running QNX is trusted to be running the software it was
