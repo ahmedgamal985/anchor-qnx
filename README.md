@@ -100,7 +100,7 @@ file: 382 files on x86, about 9 s (1.3 s for the boot image, 7.7 s for the file 
 quote, and once when a model loads (one extend of PCR 11, one unseal). After that each brake
 command is signed in software with the released key; a decision plus its signed command take
 a mean of 0.03 to 0.14 ms and at most 1.5 ms (412 decisions in each of the 13 runs) on QEMU, as `anchor-infer` reports in every log. TPM waits sleep on the TPM's
-interrupt instead of spinning, so a busy TPM never takes CPU from higher-priority threads. A
+interrupt instead of spinning, so waiting for the TPM costs no CPU time. A
 discrete TPM on SPI is slower per command, so a product would measure per directory or rely on
 the firmware's single PCR 4 measurement of the boot image.
 

@@ -62,17 +62,17 @@ before any program on them starts. TPM waits are interrupt driven with QNX 8.0's
 The TPM is never in the control loop. It is used at three points, all outside it:
 
 - **At boot:** one `TPM2_PCR_Extend` per measured file (382 files on x86: the boot
-  image into PCR 9, the file systems into PCR 8). On QEMU with swtpm this takes about 9 s (1.3 s for the boot image, 7.7 s for the file systems);
-  a discrete TPM on SPI is slower per command, so a product would measure per directory or
+  image into PCR 9, the file systems into PCR 8). On QEMU with swtpm this takes about 9 s
+  (1.3 s for the boot image, 7.7 s for the file systems); a discrete TPM on SPI is slower per command, so a product would measure per directory or
   rely on the firmware's single PCR 4 measurement of the boot image.
 - **At attestation:** one quote when the verifier asks, with its fresh nonce.
 - **At model load:** one extend of PCR 11 and one unseal of the actuator key, before the model
   drives anything.
 
 After that, each brake command is signed in software with the released key (HMAC-SHA256), and
-the model's decision plus its signed command take a mean of 0.03 to 0.14 ms and at most 1.5 ms (412 decisions in each of the 13 runs) on QEMU. TPM waits sleep on the
-TPM's interrupt (`InterruptWait()`) instead of spinning, so a busy TPM never steals CPU from
-higher-priority threads.
+the model's decision plus its signed command take a mean of 0.03 to 0.14 ms and at most
+1.5 ms on QEMU (412 decisions in each of the 13 runs). TPM waits sleep on the TPM's interrupt
+(`InterruptWait()`) instead of spinning, so waiting for the TPM costs no CPU time.
 
 ## Where to see QNX 8.0 in the project
 
@@ -205,8 +205,8 @@ exactly the release's files).
   with NumPy (`tools/train-model.py`), and a copy trained on poisoned data to show that testing
   alone cannot find a backdoor but the TPM can keep it away from the brakes and the verifier can
   name it.
-- We built Anchor with an AI coding assistant (Claude Code) and had the code reviewed twice by
-  an independent adversarial reviewer. Every finding, from an incomplete-log check to a
+- We built Anchor with an AI coding assistant (Claude Code) and had the code reviewed three times
+  by independent adversarial reviewers, the last of them reading it as a judge would. Every finding, from an incomplete-log check to a
   replayable actuator command, has a test (listed in the README).
 
 ## What we learned
