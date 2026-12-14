@@ -6,8 +6,10 @@ A brake controller or an infusion pump running QNX must run exactly the software
 certified with. Anchor lets such a device prove that to someone outside it, with the TPM chip
 on its board, and keeps its keys locked when anything was changed.
 
-**Demo video (under 3 minutes, English captions):** see the Devpost page. Every terminal line
-in it is copied from the logs in [docs/evidence/](docs/evidence/).
+**Demo video (2:59, English captions):** [youtu.be/z4MToElzh94](https://youtu.be/z4MToElzh94).
+Every terminal line in it is copied from the logs in [docs/evidence/](docs/evidence/).
+**Fleet page:** [the 13 recorded QNX devices and their attestation reports](https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/),
+re-verified offline in CI. **Codelab:** [TPM root of trust on QNX](codelab/tpm-root-of-trust-qnx/tpm-root-of-trust-qnx.md).
 
 **A TPM 2.0 root of trust for QNX OS 8.0.** Anchor connects QNX's own TPM software stack
 (the TPM resource manager `tabrm`, the tss2 libraries and `tpm2-tools`) to a TPM 2.0 chip

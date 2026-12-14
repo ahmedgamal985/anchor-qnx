@@ -1,8 +1,8 @@
 # Devpost page draft: Anchor
 
 <!-- Notes for the submitter, not for the page: the tagline is 131 characters
-(Devpost allows 200). Gallery: the eight PNGs from the video build. Video: the
-YouTube link. Try it out: the GitHub repository and the codelab. -->
+(Devpost allows 200). Gallery: the eight PNGs from the video build. Video: https://youtu.be/z4MToElzh94
+(public, English captions). Try it out: the GitHub repository and the codelab. -->
 
 **Tagline:** A TPM 2.0 root of trust for QNX OS 8.0: measured boot from UEFI firmware, remote
 attestation, and AI models that cannot be swapped.
@@ -130,7 +130,8 @@ the model's decision plus its signed command take a mean of 0.03 to 0.14 ms and 
   loader's or `tabrm`'s type, or signal `tabrm`; each refusal is shown next to a control that
   succeeds. `tabrm` runs as a non-root user and one driver owns the TPM at a time.
 - **Check it in one minute, without QNX.** `tools/anchor-replay.py` re-verifies the evidence
-  recorded from all 13 QNX devices and writes a fleet status page.
+  recorded from all 13 QNX devices and writes a fleet status page
+  (https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/).
 
 What happens when measuring fails: a program the TPM could not record is not started, and a
 boot whose files were not all measured continues but can never attest (the verifier requires
