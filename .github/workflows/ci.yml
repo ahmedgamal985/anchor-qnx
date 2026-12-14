@@ -147,3 +147,8 @@ jobs:
           bash tools/codelab-check.sh | tee /tmp/codelab.txt
           grep -Eq '^(ℹ|#) fail 0' /tmp/codelab-check/tests.txt
           grep -q '^LISTED: ' /tmp/codelab.txt
+      - name: Keep the rendered codelab (published under docs/codelab/)
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelab-html
+          path: /tmp/codelab-check/codelabs/docs/tpm-root-of-trust-qnx/
