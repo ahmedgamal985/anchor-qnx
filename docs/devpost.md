@@ -12,17 +12,18 @@ attestation, and AI models that cannot be swapped.
 
 ## For judges: the 3-minute path
 
-1. **Watch** the attacker's image caught before it runs (https://youtu.be/z4MToElzh94?t=0), the
-   attack named file by file (https://youtu.be/z4MToElzh94?t=83) and the backdoored AI model
-   refused the brakes (https://youtu.be/z4MToElzh94?t=107). Every terminal line in the video is
+1. **Watch** [the attacker's image caught before it runs](https://youtu.be/z4MToElzh94?t=0),
+   [the attack named file by file](https://youtu.be/z4MToElzh94?t=83) and
+   [the backdoored AI model refused the brakes](https://youtu.be/z4MToElzh94?t=107). Every terminal line in the video is
    copied from a recorded QNX 8.0 run.
-2. **Open the fleet page** (https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/): 13
+2. **Open [the fleet page](https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/):** 13
    recorded QNX 8.0 devices on x86_64 and 64-bit Arm, 6 TRUSTED and 7 NOT TRUSTED, each with the
    verifier's report naming exactly what changed.
 3. **Check it yourself without QNX or a TPM:** `python3 tools/anchor-replay.py` in the repository
    re-verifies all 13 devices' signed TPM quotes and event logs in seconds.
-4. **Follow the codelab** (https://ahmedgamal985.github.io/anchor-qnx/codelab/tpm-root-of-trust-qnx/),
-   rendered with QNX's own codelab tooling and submitted to https://github.com/qnx/codelabs/pull/155.
+4. **Follow [the codelab](https://ahmedgamal985.github.io/anchor-qnx/codelab/tpm-root-of-trust-qnx/),**
+   rendered with QNX's own codelab tooling and submitted to QNX in
+   [qnx/codelabs#155](https://github.com/qnx/codelabs/pull/155).
 
 ## QNX-specific technologies, and where each one is used
 
@@ -170,8 +171,8 @@ the model's decision plus its signed command take a mean of 0.03 to 0.14 ms and 
   loader's or `tabrm`'s type, or signal `tabrm`; each refusal is shown next to a control that
   succeeds. `tabrm` runs as a non-root user and one driver owns the TPM at a time.
 - **Check it in one minute, without QNX.** `tools/anchor-replay.py` re-verifies the evidence
-  recorded from all 13 QNX devices and writes a fleet status page
-  (https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/).
+  recorded from all 13 QNX devices and writes a
+  [fleet status page](https://ahmedgamal985.github.io/anchor-qnx/evidence/fleet/).
 
 What happens when measuring fails: a program the TPM could not record is not started, and a
 boot whose files were not all measured continues but can never attest (the verifier requires
@@ -240,7 +241,7 @@ exactly the release's files).
   systems, read straight from the disk image's QNX6 partitions) from the release build alone,
   and the TPM agrees to the bit.
 - A codelab that takes a QNX developer through the whole chain in QEMU, with no TPM hardware,
-  submitted to QNX's own codelab site (https://github.com/qnx/codelabs/pull/155) and rendered
+  submitted to QNX's own codelab site ([qnx/codelabs#155](https://github.com/qnx/codelabs/pull/155)) and rendered
   and tested with that site's tools in our CI.
 
 ## How we used AI
